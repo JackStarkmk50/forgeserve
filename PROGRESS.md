@@ -273,3 +273,11 @@ Next requirement for this engine: explicitly provision a small Qwen3/Qwen4-famil
 - Verified `engine inspect rusting-strata engines/rustingstrata.exe` against the installed 1.8.6 binary and passed workspace formatting, tests, and strict linting.
 
 Unverified: a managed RustingStrata launch and gateway completion require a separately authorized Qwen3/Qwen4-compatible GGUF fixture. The installed Qwen2.5 fixture remains unsupported by this engine.
+
+## Desktop engine selection — 2026-12-18
+
+- Added explicit llama.cpp and RustingStrata selection to the desktop service setup.
+- The desktop app now inspects the selected engine before enabling local service startup and passes that selection to the Tauri-managed process lifecycle.
+- Verified workspace formatting, tests, strict linting, desktop production build, and Astryx source/build checks.
+
+The RustingStrata desktop launch path remains pending a compatible model fixture; the existing Qwen2.5 development fixture is not offered as compatible.

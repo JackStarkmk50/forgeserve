@@ -9,6 +9,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Section } from "@astryxdesign/core/Section";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -48,6 +49,7 @@ function App() {
   const [modelPath, setModelPath] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [enginePath, setEnginePath] = useState("");
+  const [selectedEngine, setSelectedEngine] = useState("llama.cpp");
   const [engine, setEngine] = useState<EngineInspection | null>(null);
   const [isCheckingEngine, setIsCheckingEngine] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
@@ -97,7 +99,7 @@ function App() {
     setIsCheckingEngine(true);
     setError("");
     try {
-      setEngine(await invoke<EngineInspection>("inspect_engine", { path: enginePath.trim() }));
+      setEngine(await invoke<EngineInspection>("inspect_engine", { engine: selectedEngine, path: enginePath.trim() }));
     } catch (cause) {
       setEngine(null);
       setError(cause instanceof Error ? cause.message : "Could not inspect this engine.");
@@ -115,6 +117,7 @@ function App() {
     try {
       const service = await invoke<ServiceStart>("start_service", {
         modelId: selectedModelId.trim(),
+        engine: selectedEngine,
         enginePath: enginePath.trim(),
       });
       setServiceKey(service.api_key);
@@ -196,8 +199,20 @@ function App() {
                 <VStack gap={3}>
                   <Heading level={2}>Check a local engine</Heading>
                   <Text as="p" color="secondary">
-                    Verify a llama.cpp server executable before using it. ForgeServe only reads its version and supported launch flags.
+                    Select an independently installed engine, then verify its version and supported local launch flags.
                   </Text>
+                  <SegmentedControl
+                    label="Inference engine"
+                    value={selectedEngine}
+                    onChange={(value) => {
+                      setSelectedEngine(value);
+                      setEngine(null);
+                    }}
+                    isDisabled={isCheckingEngine || status?.server === "running"}
+                  >
+                    <SegmentedControlItem value="llama.cpp" label="llama.cpp" />
+                    <SegmentedControlItem value="rusting-strata" label="RustingStrata" />
+                  </SegmentedControl>
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
@@ -206,13 +221,13 @@ function App() {
                   >
                     <FormLayout>
                       <TextInput
-                        label="llama.cpp server path"
+                        label={`${selectedEngine} executable path`}
                         value={enginePath}
                         onChange={(value) => {
                           setEnginePath(value);
                           setEngine(null);
                         }}
-                        placeholder="C:\\Tools\\llama-server.exe"
+                        placeholder={selectedEngine === "llama.cpp" ? "C:\\Tools\\llama-server.exe" : "C:\\Tools\\rustingstrata.exe"}
                         width="100%"
                         isDisabled={isCheckingEngine}
                         hasAutoCorrect={false}
@@ -308,7 +323,7 @@ function App() {
                 <VStack gap={3}>
                   <Heading level={2}>Run locally</Heading>
                   <Text as="p" color="secondary">
-                    Start the selected registered model through the checked llama.cpp engine. The endpoint binds only to this computer.
+                    Start the selected registered model through the checked engine. The endpoint binds only to this computer.
                   </Text>
                   <FormLayout>
                     <TextInput

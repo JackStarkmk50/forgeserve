@@ -1,5 +1,6 @@
 use std::{
     net::{IpAddr, Ipv4Addr},
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -8,7 +9,10 @@ use std::{
     time::Duration,
 };
 
-use forgeserve_core::{LlamaCppAdapter, LlamaLaunchPlan, ModelRecord, ModelRegistry};
+use forgeserve_core::{
+    LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
+    RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess,
+};
 use forgeserve_service::{GatewayConfig, generate_api_key, serve_until};
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -26,6 +30,11 @@ struct RunningService {
     running: Arc<AtomicBool>,
     shutdown: oneshot::Sender<()>,
     join: thread::JoinHandle<()>,
+}
+
+enum ManagedEngine {
+    LlamaCpp(LlamaProcess),
+    RustingStrata(RustingStrataProcess),
 }
 
 #[derive(Serialize)]
@@ -86,19 +95,34 @@ fn import_model(path: String) -> Result<DesktopModel, String> {
 }
 
 #[tauri::command]
-fn inspect_engine(path: String) -> Result<EngineInspection, String> {
-    let installation = LlamaCppAdapter::inspect(path).map_err(|error| error.to_string())?;
-    Ok(EngineInspection {
-        binary: installation.binary.display().to_string(),
-        version: installation.version,
-        launch_ready: installation.capabilities.supports_launch(),
-    })
+fn inspect_engine(engine: String, path: String) -> Result<EngineInspection, String> {
+    match engine.as_str() {
+        "llama.cpp" => {
+            let installation = LlamaCppAdapter::inspect(path).map_err(|error| error.to_string())?;
+            Ok(EngineInspection {
+                binary: installation.binary.display().to_string(),
+                version: installation.version,
+                launch_ready: installation.capabilities.supports_launch(),
+            })
+        }
+        "rusting-strata" => {
+            let version =
+                RustingStrataAdapter::inspect(&path).map_err(|error| error.to_string())?;
+            Ok(EngineInspection {
+                binary: path,
+                version,
+                launch_ready: true,
+            })
+        }
+        _ => Err("select a supported engine before inspecting it".to_owned()),
+    }
 }
 
 #[tauri::command]
 fn start_service(
     state: tauri::State<'_, DesktopState>,
     model_id: String,
+    engine: String,
     engine_path: String,
 ) -> Result<ServiceStart, String> {
     {
@@ -123,20 +147,44 @@ fn start_service(
         .find(|model| model.id == model_id)
         .cloned()
         .ok_or_else(|| "select a registered model before starting the service".to_owned())?;
-    let installation = LlamaCppAdapter::inspect(&engine_path).map_err(|error| error.to_string())?;
     let gateway_key = generate_api_key().map_err(|error| error.to_string())?;
     let engine_key = generate_api_key().map_err(|error| error.to_string())?;
-    let engine_plan = LlamaLaunchPlan {
-        binary: installation.binary,
-        model: model.primary_path.clone(),
-        host: IpAddr::V4(Ipv4Addr::LOCALHOST),
-        port: ENGINE_PORT,
-        api_key: engine_key.clone(),
+    let host = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let binary = PathBuf::from(engine_path);
+    let engine = match engine.as_str() {
+        "llama.cpp" => {
+            let installation =
+                LlamaCppAdapter::inspect(&binary).map_err(|error| error.to_string())?;
+            let plan = LlamaLaunchPlan {
+                binary: installation.binary,
+                model: model.primary_path.clone(),
+                host,
+                port: ENGINE_PORT,
+                api_key: engine_key.clone(),
+            };
+            let process = LlamaCppAdapter::start(&plan).map_err(|error| error.to_string())?;
+            process
+                .wait_until_ready(Duration::from_secs(60))
+                .map_err(|error| error.to_string())?;
+            ManagedEngine::LlamaCpp(process)
+        }
+        "rusting-strata" => {
+            RustingStrataAdapter::inspect(&binary).map_err(|error| error.to_string())?;
+            let plan = RustingStrataLaunchPlan {
+                binary,
+                model: model.primary_path.clone(),
+                host,
+                port: ENGINE_PORT,
+                api_key: engine_key.clone(),
+            };
+            let process = RustingStrataAdapter::start(&plan).map_err(|error| error.to_string())?;
+            process
+                .wait_until_ready(Duration::from_secs(60))
+                .map_err(|error| error.to_string())?;
+            ManagedEngine::RustingStrata(process)
+        }
+        _ => return Err("select a supported engine before starting the service".to_owned()),
     };
-    let engine = LlamaCppAdapter::start(&engine_plan).map_err(|error| error.to_string())?;
-    engine
-        .wait_until_ready(Duration::from_secs(60))
-        .map_err(|error| error.to_string())?;
     let config = GatewayConfig::new(&gateway_key, 1_048_576)
         .and_then(|config| config.with_backend(&format!("http://127.0.0.1:{ENGINE_PORT}")))
         .and_then(|config| config.with_backend_api_key(engine_key))
@@ -154,7 +202,10 @@ fn start_service(
     let running_in_thread = Arc::clone(&running);
     let endpoint = format!("http://{GATEWAY_ADDRESS}");
     let join = thread::spawn(move || {
-        let _engine = engine;
+        let _engine_address = match &engine {
+            ManagedEngine::LlamaCpp(process) => process.address(),
+            ManagedEngine::RustingStrata(process) => process.address(),
+        };
         let _ = runtime.block_on(serve_until(listener, config, vec![model], async move {
             let _ = receiver.await;
         }));
