@@ -13,12 +13,14 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Section } from "@astryxdesign/core/Section";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 
 type DesktopStatus = {
   server: "stopped" | "running";
   endpoint: string | null;
+  lan_access: boolean;
   installed_models: number;
   models: DesktopModel[];
   hardware: DesktopHardware;
@@ -109,6 +111,7 @@ function App() {
   const [copied, setCopied] = useState("");
   const [maxConcurrentRequests, setMaxConcurrentRequests] = useState(1);
   const [requestTimeoutSeconds, setRequestTimeoutSeconds] = useState(120);
+  const [lanAccess, setLanAccess] = useState(false);
   const [benchmarkRuns, setBenchmarkRuns] = useState(3);
   const [benchmark, setBenchmark] = useState<BenchmarkReport | null>(null);
   const [isBenchmarking, setIsBenchmarking] = useState(false);
@@ -319,6 +322,7 @@ function App() {
         enginePath: enginePath.trim(),
         maxConcurrentRequests,
         requestTimeoutSeconds,
+        allowLan: lanAccess,
       });
       setServiceKey(service.api_key);
       await refreshStatus();
@@ -384,7 +388,7 @@ function App() {
                       </Text>
                       <HStack gap={2} vAlign="center">
                         <Heading level={2}>{status?.server === "running" ? "Running" : "Stopped"}</Heading>
-                        <Badge label={status?.server === "running" ? "Loopback" : "Offline"} variant={status?.server === "running" ? "success" : "neutral"} />
+                        <Badge label={status?.server === "running" ? (status.lan_access ? "LAN access" : "Loopback") : "Offline"} variant={status?.server === "running" ? "success" : "neutral"} />
                       </HStack>
                       <Text as="p" color="secondary">
                         {status?.endpoint ?? "The desktop service is not running."}
@@ -864,6 +868,18 @@ function App() {
                       width="100%"
                       isDisabled={status?.server === "running" || isStartingService}
                     />
+                    <Switch
+                      label="Allow LAN access"
+                      description="Only enable this on a trusted network. Every client still needs the session API key."
+                      value={lanAccess}
+                      onChange={setLanAccess}
+                      isDisabled={status?.server === "running" || isStartingService}
+                    />
+                    {lanAccess ? (
+                      <Text as="p" color="secondary">
+                        The gateway will listen on every local network interface at port 9931. Share this computer’s trusted-network IP and the copied key only with authorized clients.
+                      </Text>
+                    ) : null}
                     <HStack gap={2} wrap="wrap">
                       {status?.server === "running" ? (
                         <Button label="Stop service" variant="secondary" onClick={stopService} isLoading={isStoppingService} />

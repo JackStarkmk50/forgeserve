@@ -277,17 +277,27 @@ where
         .await
 }
 
-/// Parses a listener address and rejects unspecified network exposure by default.
+/// Parses a listener address and requires an explicit LAN opt-in for non-loopback exposure.
 ///
 /// # Errors
 ///
-/// Returns an error when the address is malformed or would bind all interfaces.
-pub fn local_address(address: &str) -> Result<SocketAddr, GatewayError> {
+/// Returns an error when the address is malformed or a non-loopback listener was not explicitly
+/// enabled.
+pub fn gateway_address(address: &str, allow_lan: bool) -> Result<SocketAddr, GatewayError> {
     let address: SocketAddr = address.parse().map_err(|_| GatewayError::InvalidAddress)?;
-    if address.ip().is_unspecified() {
+    if !allow_lan && !address.ip().is_loopback() {
         return Err(GatewayError::UnrestrictedAddress);
     }
     Ok(address)
+}
+
+/// Parses a loopback-only listener address.
+///
+/// # Errors
+///
+/// Returns an error when the address is malformed or exposes a non-loopback listener.
+pub fn local_address(address: &str) -> Result<SocketAddr, GatewayError> {
+    gateway_address(address, false)
 }
 
 async fn health() -> &'static str {
@@ -464,7 +474,17 @@ mod tests {
     use tokio::sync::mpsc;
     use tower::ServiceExt;
 
-    use super::{GatewayConfig, GatewayError, router};
+    use super::{GatewayConfig, GatewayError, gateway_address, router};
+
+    #[test]
+    fn non_loopback_listener_requires_explicit_lan_access() {
+        assert!(matches!(
+            gateway_address("0.0.0.0:9931", false),
+            Err(GatewayError::UnrestrictedAddress)
+        ));
+        assert!(gateway_address("0.0.0.0:9931", true).is_ok());
+        assert!(gateway_address("127.0.0.1:9931", false).is_ok());
+    }
 
     #[tokio::test]
     async fn health_is_public_but_models_need_a_key() {

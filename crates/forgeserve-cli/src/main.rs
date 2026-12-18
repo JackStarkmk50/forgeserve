@@ -12,7 +12,7 @@ use forgeserve_core::{
     discover_huggingface_repository, download_model, download_model_artifact,
     install_engine_binary,
 };
-use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve_until};
+use forgeserve_service::{GatewayConfig, gateway_address, generate_api_key, serve_until};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -77,7 +77,7 @@ fn print_help() {
     );
     println!("  key generate  Generate an API key");
     println!(
-        "  serve --api-key <key> [--listen <ip:port>] [--max-concurrent <count>] [--timeout-seconds <seconds>] [--backend <url> --backend-api-key <key>]"
+        "  serve --api-key <key> [--listen <ip:port>] [--allow-lan true] [--max-concurrent <count>] [--timeout-seconds <seconds>] [--backend <url> --backend-api-key <key>]"
     );
     println!(
         "  serve --api-key <key> --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--engine-port <port>]"
@@ -455,6 +455,7 @@ struct ServeOptions {
     engine_port: Option<u16>,
     max_concurrent_requests: Option<usize>,
     request_timeout_seconds: Option<u64>,
+    allow_lan: bool,
 }
 
 fn serve_command(arguments: &[String]) -> ExitCode {
@@ -489,6 +490,7 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
             [flag, value] if flag == "--timeout-seconds" => {
                 options.request_timeout_seconds = value.parse().ok();
             }
+            [flag, value] if flag == "--allow-lan" && value == "true" => options.allow_lan = true,
             _ => return None,
         }
     }
@@ -520,7 +522,10 @@ fn invalid_serve_options() -> ExitCode {
 }
 
 fn start_gateway(options: &ServeOptions) -> ExitCode {
-    let address = match local_address(options.address.as_deref().unwrap_or("127.0.0.1:9931")) {
+    let address = match gateway_address(
+        options.address.as_deref().unwrap_or("127.0.0.1:9931"),
+        options.allow_lan,
+    ) {
         Ok(address) => address,
         Err(error) => {
             eprintln!("Could not start gateway: {error}");
@@ -738,6 +743,20 @@ mod tests {
         ]));
 
         assert!(options.is_some());
+    }
+
+    #[test]
+    fn accepts_explicit_lan_access() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--listen",
+            "0.0.0.0:9931",
+            "--allow-lan",
+            "true",
+        ]));
+
+        assert!(options.is_some_and(|options| options.allow_lan));
     }
 
     #[test]

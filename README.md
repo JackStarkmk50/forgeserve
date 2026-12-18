@@ -37,7 +37,7 @@ Pull requests and updates to `master` verify Rust formatting, linting, tests, an
 
 Engine inspection runs only the selected executable's version and help commands. Engine installation runs only when the user supplies a supported engine, direct binary URL, SHA-256, and new destination. It stages the binary, verifies its digest, checks the engine's required launch flags, and atomically installs it without overwriting an existing executable. Archive extraction and automatic engine updates are not implemented yet.
 
-`serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
+`serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. Non-loopback listeners require `--allow-lan true`; use them only on a trusted network. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. Generated keys are printed once and are not stored.
 
 The CLI handles Ctrl+C through graceful gateway shutdown; managed engine processes remain owned for that lifetime and are released when the server returns.
 

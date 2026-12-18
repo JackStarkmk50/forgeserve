@@ -439,3 +439,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added explicit copy actions for the running local API endpoint and session-only gateway key.
 - Clipboard access is limited to user-initiated plain-text writes; the application does not read the clipboard or persist the generated key.
+
+## Explicit LAN gateway access — 2026-12-19
+
+- The gateway remains loopback-only by default; CLI non-loopback listeners and desktop all-interface binding now require a separate explicit LAN choice.
+- LAN mode retains API-key authentication and is described as suitable only for trusted networks.

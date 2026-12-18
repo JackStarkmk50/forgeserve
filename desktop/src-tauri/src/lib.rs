@@ -14,11 +14,11 @@ use forgeserve_core::{
     DownloadControl, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
     RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess,
 };
-use forgeserve_service::{GatewayConfig, generate_api_key, serve_until};
+use forgeserve_service::{GatewayConfig, gateway_address, generate_api_key, serve_until};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
-const GATEWAY_ADDRESS: &str = "127.0.0.1:9931";
+const GATEWAY_PORT: u16 = 9931;
 const ENGINE_PORT: u16 = 9932;
 
 #[derive(Default)]
@@ -29,6 +29,7 @@ struct DesktopState {
 
 struct RunningService {
     endpoint: String,
+    lan_access: bool,
     running: Arc<AtomicBool>,
     shutdown: oneshot::Sender<()>,
     join: thread::JoinHandle<()>,
@@ -43,6 +44,7 @@ enum ManagedEngine {
 struct DesktopStatus {
     server: String,
     endpoint: Option<String>,
+    lan_access: bool,
     installed_models: usize,
     models: Vec<DesktopModel>,
     hardware: DesktopHardware,
@@ -167,10 +169,11 @@ fn finish_transfer(state: &DesktopState, transfer_id: &str) {
 fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String> {
     let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
         .map_err(|error| error.to_string())?;
-    let (server, endpoint) = current_service(&state)?;
+    let (server, endpoint, lan_access) = current_service(&state)?;
     Ok(DesktopStatus {
         server,
         endpoint,
+        lan_access,
         installed_models: registry.models().len(),
         models: registry.models().iter().map(desktop_model).collect(),
         hardware: desktop_hardware(),
@@ -360,6 +363,7 @@ fn start_service(
     engine_path: String,
     max_concurrent_requests: usize,
     request_timeout_seconds: u64,
+    allow_lan: bool,
 ) -> Result<ServiceStart, String> {
     {
         let mut service = state
@@ -434,13 +438,20 @@ fn start_service(
         .enable_time()
         .build()
         .map_err(|error| error.to_string())?;
+    let bind_address = if allow_lan {
+        format!("0.0.0.0:{GATEWAY_PORT}")
+    } else {
+        format!("127.0.0.1:{GATEWAY_PORT}")
+    };
+    let bind_address =
+        gateway_address(&bind_address, allow_lan).map_err(|error| error.to_string())?;
     let listener = runtime
-        .block_on(tokio::net::TcpListener::bind(GATEWAY_ADDRESS))
+        .block_on(tokio::net::TcpListener::bind(bind_address))
         .map_err(|error| error.to_string())?;
     let (shutdown, receiver) = oneshot::channel();
     let running = Arc::new(AtomicBool::new(true));
     let running_in_thread = Arc::clone(&running);
-    let endpoint = format!("http://{GATEWAY_ADDRESS}");
+    let endpoint = format!("http://127.0.0.1:{GATEWAY_PORT}");
     let join = thread::spawn(move || {
         let _engine_address = match &engine {
             ManagedEngine::LlamaCpp(process) => process.address(),
@@ -457,6 +468,7 @@ fn start_service(
         .map_err(|_| "service state is unavailable")?;
     *service = Some(RunningService {
         endpoint: endpoint.clone(),
+        lan_access: allow_lan,
         running,
         shutdown,
         join,
@@ -486,19 +498,23 @@ fn stop_service(state: tauri::State<'_, DesktopState>) -> Result<(), String> {
     Ok(())
 }
 
-fn current_service(state: &DesktopState) -> Result<(String, Option<String>), String> {
+fn current_service(state: &DesktopState) -> Result<(String, Option<String>, bool), String> {
     let mut service = state
         .service
         .lock()
         .map_err(|_| "service state is unavailable")?;
     let Some(running) = service.as_ref() else {
-        return Ok(("stopped".to_owned(), None));
+        return Ok(("stopped".to_owned(), None, false));
     };
     if !running.running.load(Ordering::SeqCst) {
         service.take();
-        return Ok(("stopped".to_owned(), None));
+        return Ok(("stopped".to_owned(), None, false));
     }
-    Ok(("running".to_owned(), Some(running.endpoint.clone())))
+    Ok((
+        "running".to_owned(),
+        Some(running.endpoint.clone()),
+        running.lan_access,
+    ))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
