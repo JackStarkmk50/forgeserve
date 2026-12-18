@@ -1,0 +1,277 @@
+//! Authenticated HTTP gateway primitives for `ForgeServe`.
+
+use std::{fmt, sync::Arc};
+
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::State,
+    http::{Request, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use forgeserve_core::ModelRecord;
+use serde::Serialize;
+use subtle::ConstantTimeEq;
+use tower_http::limit::RequestBodyLimitLayer;
+
+/// Safe defaults for the local API gateway.
+#[derive(Clone)]
+pub struct GatewayConfig {
+    api_key: String,
+    pub max_request_bytes: usize,
+}
+
+impl GatewayConfig {
+    /// Creates a gateway configuration with the supplied credential.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the API key is empty or the request limit is zero.
+    pub fn new(api_key: impl Into<String>, max_request_bytes: usize) -> Result<Self, GatewayError> {
+        let api_key = api_key.into();
+        if api_key.trim().is_empty() {
+            return Err(GatewayError::MissingApiKey);
+        }
+        if max_request_bytes == 0 {
+            return Err(GatewayError::InvalidRequestLimit);
+        }
+        Ok(Self {
+            api_key,
+            max_request_bytes,
+        })
+    }
+}
+
+impl fmt::Debug for GatewayConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("GatewayConfig")
+            .field("api_key", &"[redacted]")
+            .field("max_request_bytes", &self.max_request_bytes)
+            .finish()
+    }
+}
+
+/// API gateway configuration errors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GatewayError {
+    MissingApiKey,
+    InvalidRequestLimit,
+}
+
+impl fmt::Display for GatewayError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingApiKey => write!(formatter, "an API key is required"),
+            Self::InvalidRequestLimit => {
+                write!(formatter, "request limit must be greater than zero")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GatewayError {}
+
+#[derive(Clone)]
+struct GatewayState {
+    api_key: String,
+    models: Vec<ModelRecord>,
+}
+
+/// Builds a local API router. `/health` and `/ready` do not disclose model data; every `/v1`
+/// endpoint requires a bearer credential.
+pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Router {
+    let request_limit = config.max_request_bytes;
+    let state = Arc::new(GatewayState {
+        api_key: config.api_key,
+        models: registered_models,
+    });
+    let protected = Router::new()
+        .route("/models", get(models))
+        .route("/chat/completions", post(chat_completions))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_bearer_key,
+        ))
+        .with_state(state);
+
+    Router::new()
+        .route("/health", get(health))
+        .route("/ready", get(ready))
+        .nest("/v1", protected)
+        .layer(RequestBodyLimitLayer::new(request_limit))
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+async fn ready() -> StatusCode {
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
+async fn models(State(state): State<Arc<GatewayState>>) -> Json<ModelList> {
+    Json(ModelList {
+        object: "list",
+        data: state
+            .models
+            .iter()
+            .map(|model| ModelDescription {
+                id: model.id.clone(),
+                object: "model",
+                owned_by: "local",
+            })
+            .collect(),
+    })
+}
+
+async fn chat_completions() -> impl IntoResponse {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(ApiError {
+            object: "error",
+            message: "No inference engine is ready to serve requests.",
+            error_type: "server_unavailable",
+        }),
+    )
+}
+
+async fn require_bearer_key(
+    State(state): State<Arc<GatewayState>>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let authorized = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .is_some_and(|token| bool::from(token.as_bytes().ct_eq(state.api_key.as_bytes())));
+    if authorized {
+        next.run(request).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiError {
+                object: "error",
+                message: "Missing or invalid API key.",
+                error_type: "authentication_error",
+            }),
+        )
+            .into_response()
+    }
+}
+
+#[derive(Serialize)]
+struct ModelList {
+    object: &'static str,
+    data: Vec<ModelDescription>,
+}
+
+#[derive(Serialize)]
+struct ModelDescription {
+    id: String,
+    object: &'static str,
+    owned_by: &'static str,
+}
+
+#[derive(Serialize)]
+struct ApiError {
+    object: &'static str,
+    message: &'static str,
+    #[serde(rename = "type")]
+    error_type: &'static str,
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    use super::{GatewayConfig, router};
+
+    #[tokio::test]
+    async fn health_is_public_but_models_need_a_key() {
+        let app = router(
+            GatewayConfig::new("test-key", 1024).expect("config"),
+            Vec::new(),
+        );
+
+        let health = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(health.status(), StatusCode::OK);
+
+        let models = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/models")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(models.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn authenticated_models_response_uses_openai_shape() {
+        let app = router(
+            GatewayConfig::new("test-key", 1024).expect("config"),
+            Vec::new(),
+        );
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/models")
+                    .header("authorization", "Bearer test-key")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        assert_eq!(bytes, r#"{"object":"list","data":[]}"#);
+    }
+
+    #[tokio::test]
+    async fn chat_is_not_faked_before_an_engine_is_ready() {
+        let app = router(
+            GatewayConfig::new("test-key", 1024).expect("config"),
+            Vec::new(),
+        );
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/chat/completions")
+                    .header("authorization", "Bearer test-key")
+                    .body(Body::from("{}"))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+}

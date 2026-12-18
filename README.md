@@ -23,5 +23,6 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 - `crates/forgeserve-core`: shared domain types for the CLI, service, and desktop app.
 - `crates/forgeserve-cli`: headless command-line entry point.
+- `crates/forgeserve-service`: authenticated HTTP routing shared by future service and desktop hosts.
 
 See [PROGRESS.md](PROGRESS.md) for the verified milestone state and the next implementation slice.

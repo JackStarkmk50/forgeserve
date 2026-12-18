@@ -1,0 +1,21 @@
+[package]
+name = "forgeserve-service"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = { version = "0.8", features = ["json"] }
+forgeserve-core = { path = "../forgeserve-core" }
+serde = { version = "1.0", features = ["derive"] }
+subtle = "2.6"
+tower-http = { version = "0.6", features = ["limit"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

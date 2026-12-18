@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/forgeserve-core", "crates/forgeserve-cli"]
+members = ["crates/forgeserve-core", "crates/forgeserve-cli", "crates/forgeserve-service"]
 resolver = "3"
 
 [workspace.package]

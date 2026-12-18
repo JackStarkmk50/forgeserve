@@ -62,3 +62,22 @@ Unverified:
 Next milestone:
 
 Build the local Axum API gateway and connect it to an installed, explicitly selected llama.cpp engine for authenticated readiness and chat-completion smoke tests.
+
+## Milestone 4 — API gateway foundation
+
+**Status: implementation complete; real-engine proxy pending**
+
+Completed and verified:
+
+- Added an Axum gateway with public `/health`, unavailable-until-engine-ready `/ready`, and bearer-protected `/v1` routes.
+- Added an OpenAI-shaped `GET /v1/models` response from registered local models.
+- Added bounded request-body handling and constant-time API-key comparison.
+- Added `POST /v1/chat/completions`, which returns a structured `503` instead of inventing a completion when no engine is ready.
+
+Unverified:
+
+- No listener was bound and no actual llama.cpp backend request was proxied because no explicit local engine binary or test model exists on this workstation.
+
+Next milestone:
+
+Add service lifecycle commands that bind localhost by default, generate/store credentials, load registered models into the gateway, and proxy requests only after a real engine reports ready.
