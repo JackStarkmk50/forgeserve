@@ -444,3 +444,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - The gateway remains loopback-only by default; CLI non-loopback listeners and desktop all-interface binding now require a separate explicit LAN choice.
 - LAN mode retains API-key authentication and is described as suitable only for trusted networks.
+
+## Cooperative transfer pausing — 2026-12-19
+
+- Added shared pause and resume controls that stop direct and artifact transfers at a completed response chunk without discarding partial data.
+- Desktop transfers expose pause, resume, and cancel actions while a user-confirmed transfer is active.

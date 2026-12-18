@@ -21,7 +21,7 @@ cargo run -p forgeserve-cli -- model download <direct-file-url> C:\\Models\\mode
 cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 ```
 
-`forgeserve doctor` reports the current state and is safe to run without a network connection. `model import` validates and registers an existing GGUF file in the per-user registry without copying or downloading it. `model download` only runs when invoked with a direct file URL and destination; it saves partial data beside the destination and uses HTTP range requests to resume when the server supports them. Direct and artifact transfers can be cancelled while retaining their partial files for a later explicit retry. A completed destination is never overwritten.
+`forgeserve doctor` reports the current state and is safe to run without a network connection. `model import` validates and registers an existing GGUF file in the per-user registry without copying or downloading it. `model download` only runs when invoked with a direct file URL and destination; it saves partial data beside the destination and uses HTTP range requests to resume when the server supports them. Desktop direct and artifact transfers can pause, resume, or cancel while retaining their partial files for a later explicit retry. A completed destination is never overwritten.
 
 `model remove <id>` removes a registration only. It never deletes or moves the GGUF files, so the file can be re-imported later.
 

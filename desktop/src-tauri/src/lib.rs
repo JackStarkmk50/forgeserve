@@ -165,6 +165,16 @@ fn finish_transfer(state: &DesktopState, transfer_id: &str) {
     }
 }
 
+fn active_transfer(state: &DesktopState, transfer_id: &str) -> Result<DownloadControl, String> {
+    state
+        .transfers
+        .lock()
+        .map_err(|_| "transfer state is unavailable".to_owned())?
+        .get(transfer_id)
+        .cloned()
+        .ok_or_else(|| "the transfer is no longer active".to_owned())
+}
+
 #[tauri::command]
 fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String> {
     let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
@@ -282,14 +292,25 @@ fn cancel_transfer(
     state: tauri::State<'_, DesktopState>,
     transfer_id: String,
 ) -> Result<(), String> {
-    let control = state
-        .transfers
-        .lock()
-        .map_err(|_| "transfer state is unavailable".to_owned())?
-        .get(&transfer_id)
-        .cloned()
-        .ok_or_else(|| "the transfer is no longer active".to_owned())?;
-    control.cancel();
+    active_transfer(&state, &transfer_id)?.cancel();
+    Ok(())
+}
+
+#[tauri::command]
+fn pause_transfer(
+    state: tauri::State<'_, DesktopState>,
+    transfer_id: String,
+) -> Result<(), String> {
+    active_transfer(&state, &transfer_id)?.pause();
+    Ok(())
+}
+
+#[tauri::command]
+fn resume_transfer(
+    state: tauri::State<'_, DesktopState>,
+    transfer_id: String,
+) -> Result<(), String> {
+    active_transfer(&state, &transfer_id)?.resume();
     Ok(())
 }
 
@@ -531,6 +552,8 @@ pub fn run() {
             discover_repository,
             download_repository_artifact,
             cancel_transfer,
+            pause_transfer,
+            resume_transfer,
             install_engine,
             run_benchmark,
             inspect_engine,

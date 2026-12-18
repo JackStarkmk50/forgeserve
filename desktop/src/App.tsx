@@ -90,6 +90,7 @@ function App() {
   const [downloadPath, setDownloadPath] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
   const [activeTransferId, setActiveTransferId] = useState("");
+  const [isTransferPaused, setIsTransferPaused] = useState(false);
   const [repositoryInput, setRepositoryInput] = useState("");
   const [repository, setRepository] = useState<DesktopRepository | null>(null);
   const [isDiscoveringRepository, setIsDiscoveringRepository] = useState(false);
@@ -172,6 +173,7 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not download this model.");
     } finally {
       setActiveTransferId("");
+      setIsTransferPaused(false);
       setIsDownloading(false);
     }
   }
@@ -214,6 +216,7 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not download this model artifact.");
     } finally {
       setActiveTransferId("");
+      setIsTransferPaused(false);
       setIsDownloadingArtifact(false);
     }
   }
@@ -227,6 +230,19 @@ function App() {
       await invoke("cancel_transfer", { transferId: activeTransferId });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not cancel this transfer.");
+    }
+  }
+
+  async function toggleTransferPause() {
+    if (!activeTransferId) {
+      return;
+    }
+    setError("");
+    try {
+      await invoke(isTransferPaused ? "resume_transfer" : "pause_transfer", { transferId: activeTransferId });
+      setIsTransferPaused((paused) => !paused);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not change this transfer.");
     }
   }
 
@@ -730,7 +746,10 @@ function App() {
                                 isDisabled={!artifactDestination.trim() || !selectedArtifactFitsStorage}
                               />
                               {isDownloadingArtifact ? (
-                                <Button label="Cancel download" variant="secondary" onClick={cancelActiveTransfer} />
+                                <>
+                                  <Button label={isTransferPaused ? "Resume download" : "Pause download"} variant="secondary" onClick={toggleTransferPause} />
+                                  <Button label="Cancel download" variant="secondary" onClick={cancelActiveTransfer} />
+                                </>
                               ) : null}
                             </HStack>
                           </FormLayout>
@@ -783,7 +802,10 @@ function App() {
                           isDisabled={!modelUrl.trim() || !downloadPath.trim()}
                         />
                         {isDownloading ? (
-                          <Button label="Cancel download" variant="secondary" onClick={cancelActiveTransfer} />
+                          <>
+                            <Button label={isTransferPaused ? "Resume download" : "Pause download"} variant="secondary" onClick={toggleTransferPause} />
+                            <Button label="Cancel download" variant="secondary" onClick={cancelActiveTransfer} />
+                          </>
                         ) : null}
                       </HStack>
                     </FormLayout>

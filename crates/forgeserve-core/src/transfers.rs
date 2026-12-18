@@ -3,7 +3,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -30,6 +30,7 @@ pub struct ArtifactDownloadResult {
 #[derive(Clone, Debug, Default)]
 pub struct DownloadControl {
     cancelled: Arc<AtomicBool>,
+    paused: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl DownloadControl {
@@ -37,10 +38,55 @@ impl DownloadControl {
     /// available for a later explicit resume.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.paused.1.notify_all();
+    }
+
+    /// Pauses the transfer after the current response chunk is written to disk.
+    pub fn pause(&self) {
+        let mut paused = self
+            .paused
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *paused = true;
+    }
+
+    /// Resumes a transfer paused with [`Self::pause`].
+    pub fn resume(&self) {
+        let mut paused = self
+            .paused
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *paused = false;
+        self.paused.1.notify_all();
+    }
+
+    /// Returns whether the transfer is currently paused.
+    #[must_use]
+    pub fn is_paused(&self) -> bool {
+        *self
+            .paused
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    fn wait_until_active(&self) -> bool {
+        let (lock, wake) = &*self.paused;
+        let mut paused = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while *paused && !self.is_cancelled() {
+            paused = wake
+                .wait(paused)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        !self.is_cancelled()
     }
 }
 
@@ -145,7 +191,7 @@ pub fn download_model_with_control(
     if destination.exists() {
         return Err(DownloadError::DestinationExists(destination));
     }
-    if control.is_cancelled() {
+    if !control.wait_until_active() {
         return Err(DownloadError::Cancelled);
     }
     fs::create_dir_all(parent)?;
@@ -192,7 +238,7 @@ pub fn download_model_with_control(
     let mut buffer = vec![0_u8; 64 * 1024];
     let mut transferred = 0_u64;
     loop {
-        if control.is_cancelled() {
+        if !control.wait_until_active() {
             output.flush()?;
             output.sync_all()?;
             return Err(DownloadError::Cancelled);
@@ -297,8 +343,9 @@ mod tests {
         io::{Read, Write},
         net::TcpListener,
         path::PathBuf,
+        sync::mpsc,
         thread,
-        time::{SystemTime, UNIX_EPOCH},
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
     use super::{
@@ -377,6 +424,26 @@ mod tests {
         assert!(!destination.exists());
         assert!(!directory.join("fixture.gguf.partial").exists());
         fs::remove_dir_all(directory).expect("remove workspace");
+    }
+
+    #[test]
+    fn paused_control_waits_until_resumed() {
+        let control = DownloadControl::default();
+        control.pause();
+        let worker = control.clone();
+        let (sender, receiver) = mpsc::channel();
+        let join = thread::spawn(move || {
+            sender.send(worker.wait_until_active()).expect("send state");
+        });
+
+        assert!(receiver.recv_timeout(Duration::from_millis(25)).is_err());
+        control.resume();
+        assert!(
+            receiver
+                .recv_timeout(Duration::from_secs(1))
+                .expect("resumed state")
+        );
+        join.join().expect("worker join");
     }
 
     #[test]
