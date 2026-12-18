@@ -13,6 +13,7 @@ use axum::{
 };
 use forgeserve_core::ModelRecord;
 use serde::Serialize;
+use serde_json::Value;
 use subtle::ConstantTimeEq;
 use tower_http::limit::RequestBodyLimitLayer;
 
@@ -37,6 +38,7 @@ pub fn generate_api_key() -> Result<String, getrandom::Error> {
 pub struct GatewayConfig {
     api_key: String,
     pub max_request_bytes: usize,
+    backend: Option<reqwest::Url>,
 }
 
 impl GatewayConfig {
@@ -56,7 +58,22 @@ impl GatewayConfig {
         Ok(Self {
             api_key,
             max_request_bytes,
+            backend: None,
         })
+    }
+
+    /// Adds an explicitly selected OpenAI-compatible inference backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the address is malformed or embeds credentials.
+    pub fn with_backend(mut self, backend: &str) -> Result<Self, GatewayError> {
+        let backend = reqwest::Url::parse(backend).map_err(|_| GatewayError::InvalidBackend)?;
+        if !backend.username().is_empty() || backend.password().is_some() {
+            return Err(GatewayError::InvalidBackend);
+        }
+        self.backend = Some(backend);
+        Ok(self)
     }
 }
 
@@ -66,6 +83,7 @@ impl fmt::Debug for GatewayConfig {
             .debug_struct("GatewayConfig")
             .field("api_key", &"[redacted]")
             .field("max_request_bytes", &self.max_request_bytes)
+            .field("backend", &self.backend)
             .finish()
     }
 }
@@ -77,6 +95,7 @@ pub enum GatewayError {
     InvalidRequestLimit,
     InvalidAddress,
     UnrestrictedAddress,
+    InvalidBackend,
 }
 
 impl fmt::Display for GatewayError {
@@ -93,6 +112,10 @@ impl fmt::Display for GatewayError {
                 formatter,
                 "binding all interfaces requires explicit LAN support"
             ),
+            Self::InvalidBackend => write!(
+                formatter,
+                "backend must be a valid URL without embedded credentials"
+            ),
         }
     }
 }
@@ -103,6 +126,8 @@ impl std::error::Error for GatewayError {}
 struct GatewayState {
     api_key: String,
     models: Vec<ModelRecord>,
+    backend: Option<reqwest::Url>,
+    client: reqwest::Client,
 }
 
 /// Builds a local API router. `/health` and `/ready` do not disclose model data; every `/v1`
@@ -112,6 +137,8 @@ pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Rou
     let state = Arc::new(GatewayState {
         api_key: config.api_key,
         models: registered_models,
+        backend: config.backend,
+        client: reqwest::Client::new(),
     });
     let protected = Router::new()
         .route("/models", get(models))
@@ -178,7 +205,28 @@ async fn models(State(state): State<Arc<GatewayState>>) -> Json<ModelList> {
     })
 }
 
-async fn chat_completions() -> impl IntoResponse {
+async fn chat_completions(
+    State(state): State<Arc<GatewayState>>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let Some(backend) = &state.backend else {
+        return unavailable();
+    };
+    let Ok(url) = backend.join("v1/chat/completions") else {
+        return bad_gateway();
+    };
+    let Ok(response) = state.client.post(url).json(&payload).send().await else {
+        return bad_gateway();
+    };
+    let status =
+        StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    match response.json::<Value>().await {
+        Ok(payload) => (status, Json(payload)).into_response(),
+        Err(_) => bad_gateway(),
+    }
+}
+
+fn unavailable() -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(ApiError {
@@ -187,6 +235,19 @@ async fn chat_completions() -> impl IntoResponse {
             error_type: "server_unavailable",
         }),
     )
+        .into_response()
+}
+
+fn bad_gateway() -> Response {
+    (
+        StatusCode::BAD_GATEWAY,
+        Json(ApiError {
+            object: "error",
+            message: "Configured inference engine could not complete the request.",
+            error_type: "engine_unavailable",
+        }),
+    )
+        .into_response()
 }
 
 async fn require_bearer_key(
@@ -317,6 +378,7 @@ mod tests {
                     .method("POST")
                     .uri("/v1/chat/completions")
                     .header("authorization", "Bearer test-key")
+                    .header("content-type", "application/json")
                     .body(Body::from("{}"))
                     .expect("request"),
             )
