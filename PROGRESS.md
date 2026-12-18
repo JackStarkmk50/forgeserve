@@ -100,3 +100,16 @@ Not implemented or verified:
 Next milestone:
 
 Connect the selected llama.cpp child process to the gateway lifecycle, report real readiness, and proxy authenticated chat-completion requests without logging prompt or credential content.
+
+## Milestone 7 — cross-platform verification pipeline
+
+**Status: workflow added; hosted execution pending first remote run**
+
+Completed:
+
+- Added a GitHub Actions matrix for Windows and Ubuntu Rust formatting, lint, and test checks.
+
+Unverified:
+
+- The workflow has not run remotely because this repository has not been pushed by request.
+- The workflow does not package the desktop application; that waits for the Tauri implementation.
