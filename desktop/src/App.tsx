@@ -8,6 +8,7 @@ import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Section } from "@astryxdesign/core/Section";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
@@ -85,6 +86,8 @@ function App() {
   const [serviceKey, setServiceKey] = useState("");
   const [isStartingService, setIsStartingService] = useState(false);
   const [isStoppingService, setIsStoppingService] = useState(false);
+  const [maxConcurrentRequests, setMaxConcurrentRequests] = useState(1);
+  const [requestTimeoutSeconds, setRequestTimeoutSeconds] = useState(120);
 
   async function refreshStatus() {
     setIsLoading(true);
@@ -227,6 +230,8 @@ function App() {
         modelId: selectedModelId.trim(),
         engine: selectedEngine,
         enginePath: enginePath.trim(),
+        maxConcurrentRequests,
+        requestTimeoutSeconds,
       });
       setServiceKey(service.api_key);
       await refreshStatus();
@@ -608,6 +613,31 @@ function App() {
                       label="Registered model ID"
                       value={selectedModelId}
                       onChange={setSelectedModelId}
+                      width="100%"
+                      isDisabled={status?.server === "running" || isStartingService}
+                    />
+                    <NumberInput
+                      label="Maximum concurrent requests"
+                      description="Keep this low for a responsive local engine."
+                      min={1}
+                      step={1}
+                      value={maxConcurrentRequests}
+                      onChange={setMaxConcurrentRequests}
+                      isIntegerOnly
+                      hasNumberSteppers
+                      width="100%"
+                      isDisabled={status?.server === "running" || isStartingService}
+                    />
+                    <NumberInput
+                      label="Upstream timeout"
+                      description="Time ForgeServe waits for the local engine before returning an error."
+                      min={1}
+                      step={1}
+                      units="seconds"
+                      value={requestTimeoutSeconds}
+                      onChange={setRequestTimeoutSeconds}
+                      isIntegerOnly
+                      hasNumberSteppers
                       width="100%"
                       isDisabled={status?.server === "running" || isStartingService}
                     />

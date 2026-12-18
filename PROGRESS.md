@@ -370,3 +370,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added copyable curl, Python, and JavaScript examples for the authenticated local chat-completions endpoint.
 - Examples use the registered model identifier and loopback-only gateway URL; they do not provision or download a model.
+
+## Desktop gateway capacity — 2026-12-19
+
+- Added desktop controls for the local service's concurrent-request limit and upstream timeout.
+- The form defaults to one request and 120 seconds, and the Tauri command validates both values through the shared gateway configuration before the service starts.

@@ -246,6 +246,8 @@ fn start_service(
     model_id: String,
     engine: String,
     engine_path: String,
+    max_concurrent_requests: usize,
+    request_timeout_seconds: u64,
 ) -> Result<ServiceStart, String> {
     {
         let mut service = state
@@ -308,6 +310,10 @@ fn start_service(
         _ => return Err("select a supported engine before starting the service".to_owned()),
     };
     let config = GatewayConfig::new(&gateway_key, 1_048_576)
+        .and_then(|config| config.with_max_concurrent_requests(max_concurrent_requests))
+        .and_then(|config| {
+            config.with_request_timeout(Duration::from_secs(request_timeout_seconds))
+        })
         .and_then(|config| config.with_backend(&format!("http://127.0.0.1:{ENGINE_PORT}")))
         .and_then(|config| config.with_backend_api_key(engine_key))
         .map_err(|error| error.to_string())?;
