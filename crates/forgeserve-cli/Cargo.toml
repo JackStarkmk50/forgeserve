@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 forgeserve-core = { path = "../forgeserve-core" }
 forgeserve-service = { path = "../forgeserve-service" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde_json = "1.0"
 tokio = { version = "1", features = ["net", "rt-multi-thread", "signal"] }
 
 [lints]

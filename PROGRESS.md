@@ -397,3 +397,9 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added an end-to-end local backend test proving tool definitions reach the inference engine unchanged and tool-call responses return through the authenticated gateway intact.
 - ForgeServe remains a proxy only: it does not execute client-requested tools locally.
+
+## Repeatable local benchmark runner — 2026-12-19
+
+- Added an explicit CLI benchmark command for a registered model and selected managed engine.
+- It performs one warm-up plus configurable measured runs and emits JSON with per-run end-to-end latency, response size, median latency, and CPU/RAM metadata.
+- The runner starts no downloads and does not make recommendation claims.

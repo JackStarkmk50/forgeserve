@@ -2,7 +2,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     process::ExitCode,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use forgeserve_core::{
@@ -39,6 +39,7 @@ fn main() -> ExitCode {
             install_engine(engine, url, checksum, path)
         }
         [group, command] if group == "key" && command == "generate" => generate_key(),
+        [command, options @ ..] if command == "benchmark" => benchmark_command(options),
         [command, options @ ..] if command == "serve" => serve_command(options),
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, repository] if group == "model" && command == "discover" => {
@@ -80,6 +81,9 @@ fn print_help() {
     );
     println!(
         "  serve --api-key <key> --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--engine-port <port>]"
+    );
+    println!(
+        "  benchmark --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--runs <count>] [--engine-port <port>]"
     );
     println!("  model list   List locally registered models");
     println!("  model discover <repo>  List GGUF files from a Hugging Face repository");
@@ -370,6 +374,240 @@ fn generate_key() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+struct BenchmarkOptions {
+    engine: String,
+    engine_binary: PathBuf,
+    model_id: String,
+    runs: usize,
+    engine_port: u16,
+}
+
+fn benchmark_command(arguments: &[String]) -> ExitCode {
+    let Some(options) = parse_benchmark_options(arguments) else {
+        eprintln!("Invalid benchmark options. Run forgeserve help for usage.");
+        return ExitCode::from(2);
+    };
+    let registry = match ModelRegistry::open(default_registry_path()) {
+        Ok(registry) => registry,
+        Err(error) => {
+            eprintln!("Could not read local model registry: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(model) = registry
+        .models()
+        .iter()
+        .find(|model| model.id == options.model_id)
+    else {
+        eprintln!("Could not benchmark: selected model is not registered.");
+        return ExitCode::FAILURE;
+    };
+    let api_key = match generate_api_key() {
+        Ok(key) => key,
+        Err(error) => {
+            eprintln!("Could not create benchmark credential: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let host = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let engine = match start_benchmark_engine(&options, model, host, &api_key) {
+        Ok(engine) => engine,
+        Err(error) => {
+            eprintln!("Could not start benchmark engine: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let endpoint = format!(
+        "http://127.0.0.1:{}/v1/chat/completions",
+        options.engine_port
+    );
+    let client = match reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            drop(engine);
+            eprintln!("Could not create benchmark client: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = benchmark_request(&client, &endpoint, &api_key, &options.model_id) {
+        drop(engine);
+        eprintln!("Benchmark warm-up failed: {error}");
+        return ExitCode::FAILURE;
+    }
+    let mut samples = Vec::with_capacity(options.runs);
+    for run in 1..=options.runs {
+        match benchmark_request(&client, &endpoint, &api_key, &options.model_id) {
+            Ok(sample) => samples.push(sample),
+            Err(error) => {
+                drop(engine);
+                eprintln!("Benchmark run {run} failed: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    drop(engine);
+    let median_elapsed_ms = median_elapsed_ms(&samples);
+    let hardware = detect_hardware();
+    let samples = samples
+        .into_iter()
+        .enumerate()
+        .map(|(index, sample)| {
+            serde_json::json!({
+                "run": index + 1,
+                "elapsed_ms": sample.elapsed_ms,
+                "response_bytes": sample.response_bytes,
+            })
+        })
+        .collect::<Vec<_>>();
+    println!(
+        "{}",
+        serde_json::json!({
+            "engine": options.engine,
+            "model_id": options.model_id,
+            "runs": samples,
+            "median_elapsed_ms": median_elapsed_ms,
+            "warmup_runs": 1,
+            "cpu": hardware.cpu_name,
+            "logical_cpus": hardware.logical_cpus,
+            "total_memory_bytes": hardware.total_memory_bytes,
+            "available_memory_bytes": hardware.available_memory_bytes,
+        })
+    );
+    ExitCode::SUCCESS
+}
+
+fn parse_benchmark_options(arguments: &[String]) -> Option<BenchmarkOptions> {
+    if !arguments.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut engine = None;
+    let mut engine_binary = None;
+    let mut model_id = None;
+    let mut runs = Some(3);
+    let mut engine_port = Some(9940);
+    for pair in arguments.chunks(2) {
+        match pair {
+            [flag, value] if flag == "--engine" => engine = Some(value.clone()),
+            [flag, value] if flag == "--engine-binary" => {
+                engine_binary = Some(PathBuf::from(value));
+            }
+            [flag, value] if flag == "--model" => model_id = Some(value.clone()),
+            [flag, value] if flag == "--runs" => runs = value.parse().ok(),
+            [flag, value] if flag == "--engine-port" => engine_port = value.parse().ok(),
+            _ => return None,
+        }
+    }
+    let engine = engine?;
+    let runs = runs?;
+    let engine_port = engine_port?;
+    if runs == 0 || engine_port == 0 || !matches!(engine.as_str(), "llama.cpp" | "rusting-strata") {
+        return None;
+    }
+    Some(BenchmarkOptions {
+        engine,
+        engine_binary: engine_binary?,
+        model_id: model_id?,
+        runs,
+        engine_port,
+    })
+}
+
+struct BenchmarkSample {
+    elapsed_ms: f64,
+    response_bytes: usize,
+}
+
+fn median_elapsed_ms(samples: &[BenchmarkSample]) -> f64 {
+    let mut elapsed = samples
+        .iter()
+        .map(|sample| sample.elapsed_ms)
+        .collect::<Vec<_>>();
+    elapsed.sort_by(f64::total_cmp);
+    let middle = elapsed.len() / 2;
+    if elapsed.len().is_multiple_of(2) {
+        f64::midpoint(elapsed[middle - 1], elapsed[middle])
+    } else {
+        elapsed[middle]
+    }
+}
+
+fn start_benchmark_engine(
+    options: &BenchmarkOptions,
+    model: &ModelRecord,
+    host: IpAddr,
+    api_key: &str,
+) -> Result<ManagedEngine, String> {
+    match options.engine.as_str() {
+        "llama.cpp" => {
+            LlamaCppAdapter::inspect(&options.engine_binary).map_err(|error| error.to_string())?;
+            let process = LlamaCppAdapter::start(&LlamaLaunchPlan {
+                binary: options.engine_binary.clone(),
+                model: model.primary_path.clone(),
+                host,
+                port: options.engine_port,
+                api_key: api_key.to_owned(),
+            })
+            .map_err(|error| error.to_string())?;
+            process
+                .wait_until_ready(Duration::from_secs(60))
+                .map_err(|error| error.to_string())?;
+            Ok(ManagedEngine::LlamaCpp(process))
+        }
+        "rusting-strata" => {
+            RustingStrataAdapter::inspect(&options.engine_binary)
+                .map_err(|error| error.to_string())?;
+            let process = RustingStrataAdapter::start(&RustingStrataLaunchPlan {
+                binary: options.engine_binary.clone(),
+                model: model.primary_path.clone(),
+                host,
+                port: options.engine_port,
+                api_key: api_key.to_owned(),
+            })
+            .map_err(|error| error.to_string())?;
+            process
+                .wait_until_ready(Duration::from_secs(60))
+                .map_err(|error| error.to_string())?;
+            Ok(ManagedEngine::RustingStrata(process))
+        }
+        _ => Err("selected engine is not supported".to_owned()),
+    }
+}
+
+fn benchmark_request(
+    client: &reqwest::blocking::Client,
+    endpoint: &str,
+    api_key: &str,
+    model_id: &str,
+) -> Result<BenchmarkSample, String> {
+    let started = Instant::now();
+    let response = client
+        .post(endpoint)
+        .bearer_auth(api_key)
+        .json(&serde_json::json!({
+            "model": model_id,
+            "messages": [{"role": "user", "content": "Reply with exactly: benchmark complete"}],
+            "temperature": 0,
+            "max_tokens": 16,
+        }))
+        .send()
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    let body = response.bytes().map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        return Err(format!(
+            "engine returned HTTP {status}: {}",
+            String::from_utf8_lossy(&body)
+        ));
+    }
+    Ok(BenchmarkSample {
+        elapsed_ms: started.elapsed().as_secs_f64() * 1_000.0,
+        response_bytes: body.len(),
+    })
 }
 
 #[derive(Default)]
@@ -679,5 +917,53 @@ mod tests {
         ]));
 
         assert!(options.is_none());
+    }
+
+    #[test]
+    fn accepts_complete_benchmark_configuration() {
+        let options = super::parse_benchmark_options(&arguments(&[
+            "--engine",
+            "rusting-strata",
+            "--engine-binary",
+            "C:/tools/rustingstrata.exe",
+            "--model",
+            "local-example",
+            "--runs",
+            "2",
+        ]));
+
+        assert!(options.is_some());
+    }
+
+    #[test]
+    fn rejects_zero_benchmark_runs() {
+        let options = super::parse_benchmark_options(&arguments(&[
+            "--engine",
+            "llama.cpp",
+            "--engine-binary",
+            "C:/tools/llama-server.exe",
+            "--model",
+            "local-example",
+            "--runs",
+            "0",
+        ]));
+
+        assert!(options.is_none());
+    }
+
+    #[test]
+    fn calculates_even_sample_median() {
+        let samples = [
+            super::BenchmarkSample {
+                elapsed_ms: 4.0,
+                response_bytes: 1,
+            },
+            super::BenchmarkSample {
+                elapsed_ms: 2.0,
+                response_bytes: 1,
+            },
+        ];
+
+        assert_eq!(super::median_elapsed_ms(&samples), 3.0);
     }
 }

@@ -1,6 +1,8 @@
 # Benchmarks
 
-No benchmark has run. ForgeServe makes no throughput, latency, memory, or engine-recommendation claims at this stage.
+ForgeServe has a repeatable local benchmark command for explicitly selected, already registered models. It does not download models or engines.
+
+Run ForgeServe benchmark with an engine name, engine binary path, registered model ID, optional run count, and optional engine port. The runner starts the selected engine on loopback, performs one warm-up, executes three measured requests by default, then prints JSON with per-run end-to-end latency, response bytes, median latency, and current CPU/RAM metadata. It is a local development measurement, not an engine recommendation.
 
 ## Required record
 
@@ -33,3 +35,19 @@ After a fresh engine start, the cold request completed successfully with 34 prom
 The immediately following request completed successfully with 28 cached prompt tokens, 6 evaluated prompt tokens, and 2 generated tokens: prompt evaluation was 29.524 ms (203.22 prompt tokens/s), generation was 16.153 ms (61.91 generated tokens/s), and total server time was 45.677 ms.
 
 Only a single run of each condition was recorded. A decision-grade comparison still requires matched multi-run measurements for every supported engine and configuration.
+
+## RustingStrata development run — 2026-12-19
+
+This was a single local run of the benchmark runner, not a comparison or recommendation.
+
+| Field | Value |
+| --- | --- |
+| Engine | RustingStrata 1.8.6 |
+| Model | Qwen3-0.6B-Q4_0, 428,970,080 bytes |
+| Configuration | loopback engine, default engine settings, 16 generated tokens, temperature 0 |
+| Warm-up | one successful request, excluded from measurements |
+| Measured requests | two successful requests |
+| End-to-end latency | 3,417.384 ms and 3,302.160 ms |
+| Hardware | AMD Ryzen 5 5600, 12 logical CPUs, 17,102,315,520 bytes RAM |
+
+The engine reported roughly 7.7 to 8.5 decode tokens/second for these requests. No GPU, concurrency, sustained-load, or cross-engine comparison claim follows from this development run.
