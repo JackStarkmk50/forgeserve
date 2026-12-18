@@ -23,12 +23,17 @@ fn main() -> ExitCode {
         [group, command, path] if group == "engine" && command == "inspect" => inspect_engine(path),
         [group, command] if group == "key" && command == "generate" => generate_key(),
         [command, api_flag, api_key] if command == "serve" && api_flag == "--api-key" => {
-            start_gateway("127.0.0.1:9931", api_key)
+            start_gateway("127.0.0.1:9931", api_key, None)
         }
         [command, api_flag, api_key, listen_flag, address]
             if command == "serve" && api_flag == "--api-key" && listen_flag == "--listen" =>
         {
-            start_gateway(address, api_key)
+            start_gateway(address, api_key, None)
+        }
+        [command, api_flag, api_key, backend_flag, backend]
+            if command == "serve" && api_flag == "--api-key" && backend_flag == "--backend" =>
+        {
+            start_gateway("127.0.0.1:9931", api_key, Some(backend))
         }
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, path] if group == "model" && command == "import" => import_model(path),
@@ -49,7 +54,7 @@ fn print_help() {
     println!("  engine list  List planned inference engine adapters");
     println!("  engine inspect <path>  Check a local llama.cpp server executable");
     println!("  key generate  Generate an API key");
-    println!("  serve --api-key <key> [--listen <ip:port>]  Start the local gateway");
+    println!("  serve --api-key <key> [--listen <ip:port>] [--backend <url>]");
     println!("  model list   List locally registered models");
     println!("  model import <path>  Validate and register an existing GGUF file");
 }
@@ -172,7 +177,7 @@ fn generate_key() -> ExitCode {
     }
 }
 
-fn start_gateway(address: &str, api_key: &str) -> ExitCode {
+fn start_gateway(address: &str, api_key: &str, backend: Option<&str>) -> ExitCode {
     let address = match local_address(address) {
         Ok(address) => address,
         Err(error) => {
@@ -180,7 +185,10 @@ fn start_gateway(address: &str, api_key: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let config = match GatewayConfig::new(api_key, 1_048_576) {
+    let config = match GatewayConfig::new(api_key, 1_048_576).and_then(|config| match backend {
+        Some(url) => config.with_backend(url),
+        None => Ok(config),
+    }) {
         Ok(config) => config,
         Err(error) => {
             eprintln!("Could not start gateway: {error}");
