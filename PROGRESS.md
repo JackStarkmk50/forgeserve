@@ -289,6 +289,13 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - No model discovery, recommendation, or automatic download was added.
 - Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
 
+## Hugging Face GGUF discovery — 2026-12-18
+
+- Added read-only discovery for a user-supplied public Hugging Face repository identifier or URL.
+- `forgeserve model discover <repo>` lists GGUF paths, exact advertised sizes, and safely constructed direct download URLs without transferring model data.
+- Verified the target `unsloth/Qwen4-35B-A3B-GGUF` metadata tree live and covered identifier normalization and GGUF filtering with unit tests.
+- The user must still choose a file and explicitly start a transfer; no discovery action downloads a model.
+
 ## Gateway request safeguards — 2026-12-18
 
 - Added a one-request default concurrency limit for chat completions, with validated configuration for higher limits and upstream timeouts.

@@ -8,7 +8,8 @@ use std::{
 use forgeserve_core::{
     Compatibility, Engine, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess,
     ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
-    RustingStrataProcess, StatusSnapshot, default_registry_path, download_model,
+    RustingStrataProcess, StatusSnapshot, default_registry_path, discover_huggingface_repository,
+    download_model,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
 
@@ -33,6 +34,9 @@ fn main() -> ExitCode {
         [group, command] if group == "key" && command == "generate" => generate_key(),
         [command, options @ ..] if command == "serve" => serve_command(options),
         [group, command] if group == "model" && command == "list" => models(),
+        [group, command, repository] if group == "model" && command == "discover" => {
+            discover_model(repository)
+        }
         [group, command, path] if group == "model" && command == "import" => import_model(path),
         [group, command, id] if group == "model" && command == "remove" => remove_model(id),
         [group, command, url, path] if group == "model" && command == "download" => {
@@ -62,6 +66,7 @@ fn print_help() {
         "  serve --api-key <key> --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--engine-port <port>]"
     );
     println!("  model list   List locally registered models");
+    println!("  model discover <repo>  List GGUF files from a Hugging Face repository");
     println!("  model download <url> <path>  Download a selected file with HTTP range resume");
     println!("  model import <path>  Validate and register an existing GGUF file");
     println!("  model remove <id>  Remove a model registration without deleting its files");
@@ -172,6 +177,27 @@ fn models() -> ExitCode {
         }
         Err(error) => {
             eprintln!("Could not read local model registry: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn discover_model(repository: &str) -> ExitCode {
+    match discover_huggingface_repository(repository) {
+        Ok(repository) if repository.gguf_files.is_empty() => {
+            println!("No GGUF files found in {}.", repository.id);
+            ExitCode::SUCCESS
+        }
+        Ok(repository) => {
+            println!("{} ({})", repository.id, repository.revision);
+            for file in repository.gguf_files {
+                println!("{}  {} bytes", file.path, file.bytes);
+                println!("  {}", file.download_url);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Model discovery failed: {error}");
             ExitCode::FAILURE
         }
     }
