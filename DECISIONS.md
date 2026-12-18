@@ -32,12 +32,20 @@
 
 **Trade-off:** The user makes one deliberate confirmation before transfer. This protects storage and bandwidth and keeps the initial state predictable.
 
+## ADR-005: RustingStrata model-family gating
+
+**Decision:** Treat RustingStrata support as model-family-specific and reject unverified pairings before presenting them as runnable.
+
+**Evidence:** The verified Windows `v1.8.6` binary advertises `serve --model`, `--addr`, `--api-key`, `--parallel`, and OpenAI-compatible endpoints. The local Qwen2.5 development fixture was rejected at load time with `unsupported architecture 'qwen2'`; RustingStrata's supported list does not include that architecture.
+
+**Trade-off:** A separate Qwen3/Qwen4-compatible development fixture must be explicitly provisioned before a RustingStrata ForgeServe adapter can be marked supported. The 35B target remains an explicit large-model acceptance fixture.
+
 ## Research snapshot — 2026-12-18
 
 | Component | Observed revision | Status |
 | --- | --- | --- |
 | llama.cpp | `28c8a81a98cf68ddd47af5d12aa1aacdd1ca6d34` | candidate |
-| RustingStrata | `55905881ac20e52de28438e4883c3a0daf41da86` | candidate |
+| RustingStrata | 1.8.6 / `5590588` | Windows binary inspected; Qwen2 fixture rejected |
 | mistral.rs | `3de766de0d2742f8362eef532d76f2be354bf9aa` | research-only alternative |
 | Tauri | `tauri-v2.10.3` / `9b17a7aeae9a83222ffe829aa4e2d8a5ba6bed8c` | selected desktop shell |
 

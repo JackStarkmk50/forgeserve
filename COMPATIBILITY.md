@@ -2,12 +2,13 @@
 
 ## Current truth
 
-No model and engine pairing is supported yet. The table below is a research inventory, not an installation or performance promise.
+Classifications reflect recorded local evidence rather than engine or model publisher claims.
 
 | Model format | Engine | Current classification | Reason |
 | --- | --- | --- | --- |
-| GGUF | llama.cpp | untested candidate | Upstream and the selected model page document GGUF use; ForgeServe has not launched it. |
-| GGUF | RustingStrata | untested candidate | Upstream describes GGUF support; ForgeServe has not verified this model pair. |
+| `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` | llama.cpp 1.2.0-dev build 13408 | supported development fixture | Authenticated non-streaming and streaming completions have been verified locally through ForgeServe. |
+| `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` | RustingStrata 1.8.6 | unsupported | A local `serve` attempt rejected its `qwen2` architecture. RustingStrata listed supported families do not include Qwen2. |
+| Qwen4-35B-A3B `UD-Q4_K_XL` | RustingStrata 1.8.6 | untested candidate | Upstream lists Qwen4-35B-A3B among supported models, but the required 35B GGUF shards have not been explicitly provisioned for local acceptance testing. |
 | non-GGUF | either | unsupported in initial slice | Out of scope until a dedicated adapter and tests exist. |
 
 ## Initial validation target
@@ -23,4 +24,4 @@ The exact Hugging Face revision, file sizes, hashes, GGUF metadata, and shard co
 
 ## Development fixture policy
 
-A separate, small, redistributable GGUF fixture must be selected and documented before engine smoke testing begins. It must be downloaded only by an explicit development or CI setup action.
+The local `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` fixture is suitable for llama.cpp smoke coverage only. A small Qwen3/Qwen4-family GGUF is still required for RustingStrata development coverage and must be explicitly authorized before transfer.

@@ -256,3 +256,12 @@ Completed and verified:
 Unverified:
 
 - Tool-call response semantics, cancellation propagation, queueing, and multi-client streaming behavior.
+
+## RustingStrata compatibility evidence — 2026-12-18
+
+- Installed the upstream Windows x86_64 RustingStrata 1.8.6 release after verifying its published SHA-256: `2ed49e441aeed999c271dca9965a2b1fbd9d42d1b5c5baf93f7d12d78ccf3b62`.
+- Inspected its actual `serve` interface: explicit model path, loopback address, API key, streaming OpenAI-compatible endpoint, and parallel request options are available.
+- Attempted the installed Qwen2.5 development fixture with explicit `--fast-cpu`, loopback address, API key, and no web UI.
+- RustingStrata rejected the model as `unsupported architecture 'qwen2'` and exited. The pairing is recorded as unsupported rather than exposed as a working engine option.
+
+Next requirement for this engine: explicitly provision a small Qwen3/Qwen4-family GGUF fixture, then implement and verify the ForgeServe adapter against the observed 1.8.6 flags.
