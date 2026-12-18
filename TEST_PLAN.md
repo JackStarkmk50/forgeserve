@@ -17,6 +17,8 @@ The llama.cpp adapter foundation is covered by launch-plan validation and API-ke
 
 The gateway foundation is covered by in-process tests for public health, protected model listing, OpenAI response shape, and unavailable chat behavior. A network-bound listener and inference proxy remain required for end-to-end acceptance.
 
+The gateway-only service lifecycle has a loopback smoke test for health (`200`), rejected unauthenticated model listing (`401`), and accepted authenticated model listing (`200`). It does not test a live inference engine.
+
 ## Release acceptance
 
 Windows and Ubuntu packaging, clean installation, GUI launch, and headless CLI operation must be tested on their named platforms. A build on one platform is not evidence for another.

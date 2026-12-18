@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 forgeserve-core = { path = "../forgeserve-core" }
+forgeserve-service = { path = "../forgeserve-service" }
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }
 
 [lints]
 workspace = true

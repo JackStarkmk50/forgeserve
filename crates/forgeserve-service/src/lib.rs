@@ -1,6 +1,6 @@
 //! Authenticated HTTP gateway primitives for `ForgeServe`.
 
-use std::{fmt, sync::Arc};
+use std::{fmt, net::SocketAddr, sync::Arc};
 
 use axum::{
     Json, Router,
@@ -15,6 +15,22 @@ use forgeserve_core::ModelRecord;
 use serde::Serialize;
 use subtle::ConstantTimeEq;
 use tower_http::limit::RequestBodyLimitLayer;
+
+/// Generates a printable API credential using operating-system randomness.
+///
+/// # Errors
+///
+/// Returns an error when the operating system random source is unavailable.
+pub fn generate_api_key() -> Result<String, getrandom::Error> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes)?;
+    let mut key = String::from("fs_");
+    for byte in bytes {
+        use std::fmt::Write;
+        write!(&mut key, "{byte:02x}").expect("writing into a string cannot fail");
+    }
+    Ok(key)
+}
 
 /// Safe defaults for the local API gateway.
 #[derive(Clone)]
@@ -59,6 +75,8 @@ impl fmt::Debug for GatewayConfig {
 pub enum GatewayError {
     MissingApiKey,
     InvalidRequestLimit,
+    InvalidAddress,
+    UnrestrictedAddress,
 }
 
 impl fmt::Display for GatewayError {
@@ -68,6 +86,13 @@ impl fmt::Display for GatewayError {
             Self::InvalidRequestLimit => {
                 write!(formatter, "request limit must be greater than zero")
             }
+            Self::InvalidAddress => {
+                write!(formatter, "listener address must be an IP address and port")
+            }
+            Self::UnrestrictedAddress => write!(
+                formatter,
+                "binding all interfaces requires explicit LAN support"
+            ),
         }
     }
 }
@@ -102,6 +127,32 @@ pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Rou
         .route("/ready", get(ready))
         .nest("/v1", protected)
         .layer(RequestBodyLimitLayer::new(request_limit))
+}
+
+/// Serves the gateway on an already bound listener until the listener is shut down.
+///
+/// # Errors
+///
+/// Returns an error when the HTTP server cannot continue accepting requests.
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    config: GatewayConfig,
+    models: Vec<ModelRecord>,
+) -> Result<(), std::io::Error> {
+    axum::serve(listener, router(config, models)).await
+}
+
+/// Parses a listener address and rejects unspecified network exposure by default.
+///
+/// # Errors
+///
+/// Returns an error when the address is malformed or would bind all interfaces.
+pub fn local_address(address: &str) -> Result<SocketAddr, GatewayError> {
+    let address: SocketAddr = address.parse().map_err(|_| GatewayError::InvalidAddress)?;
+    if address.ip().is_unspecified() {
+        return Err(GatewayError::UnrestrictedAddress);
+    }
+    Ok(address)
 }
 
 async fn health() -> &'static str {

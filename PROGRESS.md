@@ -81,3 +81,22 @@ Unverified:
 Next milestone:
 
 Add service lifecycle commands that bind localhost by default, generate/store credentials, load registered models into the gateway, and proxy requests only after a real engine reports ready.
+
+## Milestone 5 — local service lifecycle
+
+**Status: complete for gateway-only lifecycle**
+
+Completed and verified:
+
+- Added `forgeserve key generate`, backed by operating-system randomness.
+- Added `forgeserve serve --api-key <key> [--listen <ip:port>]`.
+- Binds `127.0.0.1:9931` by default and rejects unspecified all-interface addresses.
+- Performed a loopback listener smoke test: health returned `200`, unauthenticated model listing returned `401`, and authenticated model listing returned `200`.
+
+Not implemented or verified:
+
+- Persisting generated credentials through an OS secret facility, LAN allow-listing, graceful Ctrl+C shutdown orchestration, engine startup from the command line, and proxying to a live engine.
+
+Next milestone:
+
+Connect the selected llama.cpp child process to the gateway lifecycle, report real readiness, and proxy authenticated chat-completion requests without logging prompt or credential content.

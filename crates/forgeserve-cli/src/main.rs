@@ -1,9 +1,10 @@
-use std::process::ExitCode;
+use std::{net::SocketAddr, process::ExitCode};
 
 use forgeserve_core::{
     Compatibility, Engine, LlamaCapability, LlamaCppAdapter, ModelRegistry, StatusSnapshot,
     default_registry_path,
 };
+use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -20,6 +21,15 @@ fn main() -> ExitCode {
         [command] if command == "status" => status(),
         [group, command] if group == "engine" && command == "list" => engines(),
         [group, command, path] if group == "engine" && command == "inspect" => inspect_engine(path),
+        [group, command] if group == "key" && command == "generate" => generate_key(),
+        [command, api_flag, api_key] if command == "serve" && api_flag == "--api-key" => {
+            start_gateway("127.0.0.1:9931", api_key)
+        }
+        [command, api_flag, api_key, listen_flag, address]
+            if command == "serve" && api_flag == "--api-key" && listen_flag == "--listen" =>
+        {
+            start_gateway(address, api_key)
+        }
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, path] if group == "model" && command == "import" => import_model(path),
         [command, ..] => {
@@ -38,6 +48,8 @@ fn print_help() {
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
     println!("  engine inspect <path>  Check a local llama.cpp server executable");
+    println!("  key generate  Generate an API key");
+    println!("  serve --api-key <key> [--listen <ip:port>]  Start the local gateway");
     println!("  model list   List locally registered models");
     println!("  model import <path>  Validate and register an existing GGUF file");
 }
@@ -142,6 +154,76 @@ fn import_model(path: &str) -> ExitCode {
         }
         Err(error) => {
             eprintln!("Import failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn generate_key() -> ExitCode {
+    match generate_api_key() {
+        Ok(key) => {
+            println!("{key}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Could not generate API key: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn start_gateway(address: &str, api_key: &str) -> ExitCode {
+    let address = match local_address(address) {
+        Ok(address) => address,
+        Err(error) => {
+            eprintln!("Could not start gateway: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let config = match GatewayConfig::new(api_key, 1_048_576) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("Could not start gateway: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let models = match ModelRegistry::open(default_registry_path()) {
+        Ok(registry) => registry.models().to_vec(),
+        Err(error) => {
+            eprintln!("Could not read local model registry: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_io()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Could not create service runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    runtime.block_on(run_gateway(address, config, models))
+}
+
+async fn run_gateway(
+    address: SocketAddr,
+    config: GatewayConfig,
+    models: Vec<forgeserve_core::ModelRecord>,
+) -> ExitCode {
+    let listener = match tokio::net::TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("Could not bind gateway at {address}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("Gateway listening at http://{address}");
+    match serve(listener, config, models).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Gateway stopped with an error: {error}");
             ExitCode::FAILURE
         }
     }

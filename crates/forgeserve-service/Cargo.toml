@@ -8,8 +8,10 @@ license.workspace = true
 [dependencies]
 axum = { version = "0.8", features = ["json"] }
 forgeserve-core = { path = "../forgeserve-core" }
+getrandom = "0.3"
 serde = { version = "1.0", features = ["derive"] }
 subtle = "2.6"
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }
 tower-http = { version = "0.6", features = ["limit"] }
 
 [dev-dependencies]
