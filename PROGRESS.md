@@ -151,3 +151,16 @@ Completed and verified:
 Not implemented in this slice:
 
 - Desktop model import, engine selection, and service controls. These require corresponding Tauri commands and lifecycle ownership before controls can be exposed.
+
+## Milestone 10 — managed llama.cpp lifecycle
+
+**Status: complete for the CLI llama.cpp path**
+
+Completed and verified:
+
+- Added managed `serve` mode for an explicitly selected llama.cpp executable and a registered model ID.
+- The CLI validates the executable, creates a private upstream key, waits for loopback readiness, and retains the child process for the gateway lifetime.
+- Added automatic child cleanup when the managed process leaves scope.
+- Verified the managed gateway on `127.0.0.1:9933` with the development fixture and llama.cpp on `127.0.0.1:9932`; authenticated chat completion returned `200` with the expected `managed` response. The engine port no longer accepted connections after stopping the gateway.
+
+This remains a one-model Windows smoke path. It does not provide concurrent process management, service restart, or automatic engine/model installation.

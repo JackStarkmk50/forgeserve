@@ -203,8 +203,8 @@ impl LlamaCppAdapter {
             .arg("--api-key")
             .arg(&plan.api_key)
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit());
         let child = command.spawn().map_err(LlamaError::Start)?;
 
         Ok(LlamaProcess {
@@ -268,6 +268,15 @@ impl LlamaProcess {
             self.child.kill().map_err(LlamaError::Stop)?;
         }
         self.child.wait().map_err(LlamaError::Stop)
+    }
+}
+
+impl Drop for LlamaProcess {
+    fn drop(&mut self) {
+        if self.child.try_wait().ok().flatten().is_none() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
     }
 }
 

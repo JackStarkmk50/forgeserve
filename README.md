@@ -14,6 +14,7 @@ cargo run -p forgeserve-cli -- engine inspect C:\\tools\\llama-server.exe
 cargo run -p forgeserve-cli -- key generate
 cargo run -p forgeserve-cli -- serve --api-key <generated-key>
 cargo run -p forgeserve-cli -- serve --api-key <gateway-key> --backend http://127.0.0.1:8080 --backend-api-key <engine-key>
+cargo run -p forgeserve-cli -- serve --api-key <gateway-key> --engine llama.cpp --engine-binary C:\\tools\\llama-server.exe --model <registered-model-id>
 cargo run -p forgeserve-cli -- model list
 cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 ```
@@ -23,6 +24,8 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 `engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
+
+Use managed mode only with a local, explicitly selected llama.cpp binary and a model already registered by ForgeServe. It starts the engine on loopback port `9932` by default with a private generated upstream key; no engine or model is downloaded. External-backend and managed-engine options are intentionally mutually exclusive.
 
 ## Workspace
 

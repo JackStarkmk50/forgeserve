@@ -1,8 +1,13 @@
-use std::{net::SocketAddr, process::ExitCode};
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::PathBuf,
+    process::ExitCode,
+    time::Duration,
+};
 
 use forgeserve_core::{
-    Compatibility, Engine, LlamaCapability, LlamaCppAdapter, ModelRegistry, StatusSnapshot,
-    default_registry_path,
+    Compatibility, Engine, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess,
+    ModelRecord, ModelRegistry, StatusSnapshot, default_registry_path,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
 
@@ -44,6 +49,9 @@ fn print_help() {
     println!("  key generate  Generate an API key");
     println!(
         "  serve --api-key <key> [--listen <ip:port>] [--backend <url> --backend-api-key <key>]"
+    );
+    println!(
+        "  serve --api-key <key> --engine llama.cpp --engine-binary <path> --model <id> [--engine-port <port>]"
     );
     println!("  model list   List locally registered models");
     println!("  model import <path>  Validate and register an existing GGUF file");
@@ -172,32 +180,63 @@ fn generate_key() -> ExitCode {
     }
 }
 
-fn serve_command(options: &[String]) -> ExitCode {
-    let mut api_key = None;
-    let mut address = "127.0.0.1:9931";
-    let mut backend = None;
-    let mut backend_api_key = None;
-    if !options.len().is_multiple_of(2) {
+#[derive(Default)]
+struct ServeOptions {
+    api_key: Option<String>,
+    address: Option<String>,
+    backend: Option<String>,
+    backend_api_key: Option<String>,
+    engine: Option<String>,
+    engine_binary: Option<PathBuf>,
+    model_id: Option<String>,
+    engine_port: Option<u16>,
+}
+
+fn serve_command(arguments: &[String]) -> ExitCode {
+    let Some(options) = parse_serve_options(arguments) else {
         return invalid_serve_options();
+    };
+    start_gateway(&options)
+}
+
+fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
+    if !arguments.len().is_multiple_of(2) {
+        return None;
     }
-    for pair in options.chunks(2) {
+    let mut options = ServeOptions::default();
+    for pair in arguments.chunks(2) {
         match pair {
-            [flag, value] if flag == "--api-key" => api_key = Some(value.as_str()),
-            [flag, value] if flag == "--listen" => address = value,
-            [flag, value] if flag == "--backend" => backend = Some(value.as_str()),
-            [flag, value] if flag == "--backend-api-key" => backend_api_key = Some(value.as_str()),
-            _ => return invalid_serve_options(),
+            [flag, value] if flag == "--api-key" => options.api_key = Some(value.clone()),
+            [flag, value] if flag == "--listen" => options.address = Some(value.clone()),
+            [flag, value] if flag == "--backend" => options.backend = Some(value.clone()),
+            [flag, value] if flag == "--backend-api-key" => {
+                options.backend_api_key = Some(value.clone());
+            }
+            [flag, value] if flag == "--engine" => options.engine = Some(value.clone()),
+            [flag, value] if flag == "--engine-binary" => {
+                options.engine_binary = Some(PathBuf::from(value));
+            }
+            [flag, value] if flag == "--model" => options.model_id = Some(value.clone()),
+            [flag, value] if flag == "--engine-port" => options.engine_port = value.parse().ok(),
+            _ => return None,
         }
     }
-    if api_key.is_none() || (backend.is_none() && backend_api_key.is_some()) {
-        return invalid_serve_options();
+    let uses_external_backend = options.backend.is_some();
+    let uses_managed_engine = options.engine.is_some()
+        || options.engine_binary.is_some()
+        || options.model_id.is_some()
+        || options.engine_port.is_some();
+    if options.api_key.is_none()
+        || (options.backend_api_key.is_some() && !uses_external_backend)
+        || (uses_external_backend && uses_managed_engine)
+        || (uses_managed_engine
+            && (options.engine.as_deref() != Some("llama.cpp")
+                || options.engine_binary.is_none()
+                || options.model_id.is_none()))
+    {
+        return None;
     }
-    start_gateway(
-        address,
-        api_key.expect("validated API key"),
-        backend,
-        backend_api_key,
-    )
+    Some(options)
 }
 
 fn invalid_serve_options() -> ExitCode {
@@ -205,29 +244,9 @@ fn invalid_serve_options() -> ExitCode {
     ExitCode::from(2)
 }
 
-fn start_gateway(
-    address: &str,
-    api_key: &str,
-    backend: Option<&str>,
-    backend_api_key: Option<&str>,
-) -> ExitCode {
-    let address = match local_address(address) {
+fn start_gateway(options: &ServeOptions) -> ExitCode {
+    let address = match local_address(options.address.as_deref().unwrap_or("127.0.0.1:9931")) {
         Ok(address) => address,
-        Err(error) => {
-            eprintln!("Could not start gateway: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let config = match GatewayConfig::new(api_key, 1_048_576)
-        .and_then(|config| match backend {
-            Some(url) => config.with_backend(url),
-            None => Ok(config),
-        })
-        .and_then(|config| match backend_api_key {
-            Some(key) => config.with_backend_api_key(key),
-            None => Ok(config),
-        }) {
-        Ok(config) => config,
         Err(error) => {
             eprintln!("Could not start gateway: {error}");
             return ExitCode::FAILURE;
@@ -237,6 +256,13 @@ fn start_gateway(
         Ok(registry) => registry.models().to_vec(),
         Err(error) => {
             eprintln!("Could not read local model registry: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (config, engine) = match configure_gateway(options, &models) {
+        Ok(result) => result,
+        Err(error) => {
+            eprintln!("Could not start gateway: {error}");
             return ExitCode::FAILURE;
         }
     };
@@ -251,13 +277,58 @@ fn start_gateway(
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run_gateway(address, config, models))
+    runtime.block_on(run_gateway(address, config, models, engine))
+}
+
+fn configure_gateway(
+    options: &ServeOptions,
+    models: &[ModelRecord],
+) -> Result<(GatewayConfig, Option<LlamaProcess>), String> {
+    let api_key = options.api_key.as_deref().expect("validated API key");
+    let config = GatewayConfig::new(api_key, 1_048_576).map_err(|error| error.to_string())?;
+    if let Some(backend) = &options.backend {
+        let config = config
+            .with_backend(backend)
+            .and_then(|config| match &options.backend_api_key {
+                Some(key) => config.with_backend_api_key(key),
+                None => Ok(config),
+            })
+            .map_err(|error| error.to_string())?;
+        return Ok((config, None));
+    }
+    let Some(binary) = &options.engine_binary else {
+        return Ok((config, None));
+    };
+    LlamaCppAdapter::inspect(binary).map_err(|error| error.to_string())?;
+    let model = models
+        .iter()
+        .find(|model| Some(&model.id) == options.model_id.as_ref())
+        .ok_or_else(|| "selected model is not registered".to_owned())?;
+    let engine_key = generate_api_key().map_err(|error| error.to_string())?;
+    let port = options.engine_port.unwrap_or(9932);
+    let plan = LlamaLaunchPlan {
+        binary: binary.clone(),
+        model: model.primary_path.clone(),
+        host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port,
+        api_key: engine_key.clone(),
+    };
+    let engine = LlamaCppAdapter::start(&plan).map_err(|error| error.to_string())?;
+    if let Err(error) = engine.wait_until_ready(Duration::from_secs(60)) {
+        return Err(error.to_string());
+    }
+    let config = config
+        .with_backend(&format!("http://127.0.0.1:{port}"))
+        .and_then(|config| config.with_backend_api_key(engine_key))
+        .map_err(|error| error.to_string())?;
+    Ok((config, Some(engine)))
 }
 
 async fn run_gateway(
     address: SocketAddr,
     config: GatewayConfig,
     models: Vec<forgeserve_core::ModelRecord>,
+    engine: Option<LlamaProcess>,
 ) -> ExitCode {
     let listener = match tokio::net::TcpListener::bind(address).await {
         Ok(listener) => listener,
@@ -267,11 +338,55 @@ async fn run_gateway(
         }
     };
     println!("Gateway listening at http://{address}");
+    let _engine = engine;
     match serve(listener, config, models).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Gateway stopped with an error: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_serve_options;
+
+    fn arguments(values: &[&str]) -> Vec<String> {
+        values.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn accepts_complete_managed_llama_configuration() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--engine",
+            "llama.cpp",
+            "--engine-binary",
+            "C:/tools/llama-server.exe",
+            "--model",
+            "local-example",
+        ]));
+
+        assert!(options.is_some());
+    }
+
+    #[test]
+    fn rejects_mixed_backend_and_managed_engine_configuration() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--backend",
+            "http://127.0.0.1:8080",
+            "--engine",
+            "llama.cpp",
+            "--engine-binary",
+            "C:/tools/llama-server.exe",
+            "--model",
+            "local-example",
+        ]));
+
+        assert!(options.is_none());
     }
 }
