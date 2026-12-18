@@ -414,3 +414,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added responsive dashboard visibility for each detected NVIDIA GPU, its VRAM, and reported driver version.
 - The desktop remains explicit that GPU detection does not prove an engine's acceleration compatibility.
+
+## Cooperative model transfer cancellation — 2026-12-19
+
+- Added a shared cooperative cancellation control for explicit model and GGUF artifact transfers.
+- Cancellation flushes and retains the partial file so a later explicit retry can resume instead of restarting.

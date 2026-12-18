@@ -24,7 +24,8 @@ pub use engines::{
 pub use hardware::{GpuDevice, HardwareSnapshot, StorageVolume, detect_hardware};
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
 pub use transfers::{
-    ArtifactDownloadResult, DownloadError, DownloadResult, download_model, download_model_artifact,
+    ArtifactDownloadResult, DownloadControl, DownloadError, DownloadResult, download_model,
+    download_model_artifact, download_model_artifact_with_control, download_model_with_control,
 };
 
 /// The inference engines planned for integration.

@@ -1,7 +1,11 @@
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use crate::RemoteModelArtifact;
@@ -22,6 +26,24 @@ pub struct ArtifactDownloadResult {
     pub skipped_existing: Vec<PathBuf>,
 }
 
+/// A cooperative cancellation handle for an explicit model transfer.
+#[derive(Clone, Debug, Default)]
+pub struct DownloadControl {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl DownloadControl {
+    /// Requests cancellation. The current response chunk completes, then the partial file remains
+    /// available for a later explicit resume.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
 /// Errors while transferring a model file selected by the user.
 #[derive(Debug)]
 pub enum DownloadError {
@@ -30,6 +52,7 @@ pub enum DownloadError {
     Http(reqwest::Error),
     UnexpectedStatus(reqwest::StatusCode),
     ResumeNotSupported,
+    Cancelled,
     InvalidArtifactPath(String),
     ExistingArtifactFileSizeMismatch(PathBuf),
     Io(std::io::Error),
@@ -53,6 +76,10 @@ impl std::fmt::Display for DownloadError {
             Self::ResumeNotSupported => write!(
                 formatter,
                 "the server did not honor the saved range; the partial file was kept unchanged"
+            ),
+            Self::Cancelled => write!(
+                formatter,
+                "download was cancelled; the partial file was kept for a later explicit resume"
             ),
             Self::InvalidArtifactPath(path) => {
                 write!(formatter, "artifact file has no usable name: {path}")
@@ -94,6 +121,22 @@ pub fn download_model(
     url: &str,
     destination: impl AsRef<Path>,
 ) -> Result<DownloadResult, DownloadError> {
+    download_model_with_control(url, destination, &DownloadControl::default())
+}
+
+/// Downloads a user-selected URL with cooperative cancellation support.
+///
+/// The destination is never overwritten. A cancellation leaves any partial file synchronized on
+/// disk so a later explicit invocation can resume it.
+///
+/// # Errors
+///
+/// Returns a cancellation error when the supplied control requests cancellation.
+pub fn download_model_with_control(
+    url: &str,
+    destination: impl AsRef<Path>,
+    control: &DownloadControl,
+) -> Result<DownloadResult, DownloadError> {
     let destination = destination.as_ref().to_path_buf();
     let parent = destination
         .parent()
@@ -101,6 +144,9 @@ pub fn download_model(
         .ok_or_else(|| DownloadError::InvalidDestination(destination.clone()))?;
     if destination.exists() {
         return Err(DownloadError::DestinationExists(destination));
+    }
+    if control.is_cancelled() {
+        return Err(DownloadError::Cancelled);
     }
     fs::create_dir_all(parent)?;
 
@@ -143,7 +189,21 @@ pub fn download_model(
         .write(true)
         .open(&partial)?;
     let mut response = response;
-    let transferred = response.copy_to(&mut output)?;
+    let mut buffer = vec![0_u8; 64 * 1024];
+    let mut transferred = 0_u64;
+    loop {
+        if control.is_cancelled() {
+            output.flush()?;
+            output.sync_all()?;
+            return Err(DownloadError::Cancelled);
+        }
+        let read = response.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        output.write_all(&buffer[..read])?;
+        transferred += read as u64;
+    }
     output.flush()?;
     output.sync_all()?;
     fs::rename(&partial, &destination)?;
@@ -168,11 +228,30 @@ pub fn download_model_artifact(
     artifact: &RemoteModelArtifact,
     destination: impl AsRef<Path>,
 ) -> Result<ArtifactDownloadResult, DownloadError> {
+    download_model_artifact_with_control(artifact, destination, &DownloadControl::default())
+}
+
+/// Downloads a selected GGUF artifact with cooperative cancellation support.
+///
+/// Completed files remain in place and a cancellation preserves the current partial file for a
+/// later explicit resume.
+///
+/// # Errors
+///
+/// Returns a cancellation error when the supplied control requests cancellation.
+pub fn download_model_artifact_with_control(
+    artifact: &RemoteModelArtifact,
+    destination: impl AsRef<Path>,
+    control: &DownloadControl,
+) -> Result<ArtifactDownloadResult, DownloadError> {
     let destination = destination.as_ref().to_path_buf();
     fs::create_dir_all(&destination)?;
     let mut downloaded = Vec::new();
     let mut skipped_existing = Vec::new();
     for file in &artifact.files {
+        if control.is_cancelled() {
+            return Err(DownloadError::Cancelled);
+        }
         let name = Path::new(&file.path)
             .file_name()
             .filter(|name| !name.is_empty())
@@ -187,7 +266,11 @@ pub fn download_model_artifact(
             skipped_existing.push(file_destination);
             continue;
         }
-        downloaded.push(download_model(&file.download_url, &file_destination)?);
+        downloaded.push(download_model_with_control(
+            &file.download_url,
+            &file_destination,
+            control,
+        )?);
     }
     Ok(ArtifactDownloadResult {
         destination,
@@ -218,7 +301,10 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use super::{download_model, download_model_artifact};
+    use super::{
+        DownloadControl, DownloadError, download_model, download_model_artifact,
+        download_model_with_control,
+    };
     use crate::{RemoteModelArtifact, RemoteModelFile};
 
     fn workspace() -> PathBuf {
@@ -272,6 +358,23 @@ mod tests {
         assert_eq!(fs::read(&destination).expect("completed file"), b"complete");
         assert_eq!(result.bytes, 8);
         assert!(!result.resumed);
+        assert!(!directory.join("fixture.gguf.partial").exists());
+        fs::remove_dir_all(directory).expect("remove workspace");
+    }
+
+    #[test]
+    fn rejects_a_pre_cancelled_transfer_without_creating_a_destination() {
+        let directory = workspace();
+        let destination = directory.join("fixture.gguf");
+        let control = DownloadControl::default();
+        control.cancel();
+
+        let error =
+            download_model_with_control("http://127.0.0.1:9/fixture.gguf", &destination, &control)
+                .expect_err("cancelled transfer");
+
+        assert!(matches!(error, DownloadError::Cancelled));
+        assert!(!destination.exists());
         assert!(!directory.join("fixture.gguf.partial").exists());
         fs::remove_dir_all(directory).expect("remove workspace");
     }
