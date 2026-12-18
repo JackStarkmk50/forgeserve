@@ -1,50 +1,107 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { AppShell } from "@astryxdesign/core/AppShell";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
+import { Section } from "@astryxdesign/core/Section";
+import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+
+type DesktopStatus = {
+  server: "stopped";
+  installed_models: number;
+};
 
 function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+  const [status, setStatus] = useState<DesktopStatus | null>(null);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+  async function refreshStatus() {
+    setIsLoading(true);
+    setError("");
+    try {
+      setStatus(await invoke<DesktopStatus>("status"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not read local ForgeServe state.");
+    } finally {
+      setIsLoading(false);
+    }
   }
 
+  useEffect(() => {
+    void refreshStatus();
+  }, []);
+
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <AppShell height="auto" variant="surface">
+      <Layout
+        height="auto"
+        contentWidth={960}
+        content={
+          <LayoutContent label="ForgeServe overview" padding={4}>
+            <VStack gap={6}>
+              <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
+                <VStack gap={1}>
+                  <Text as="p" type="label" color="accent" weight="semibold">
+                    FORGESERVE
+                  </Text>
+                  <Heading level={1}>Local model hosting</Heading>
+                  <Text as="p" color="secondary">
+                    Manage models on this computer and expose a local, authenticated API.
+                  </Text>
+                </VStack>
+                <Button label="Refresh status" variant="secondary" onClick={refreshStatus} isLoading={isLoading} />
+              </HStack>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
+              <Section variant="transparent" padding={0}>
+                <HStack gap={3} wrap="wrap">
+                  <Card padding={4} variant="default">
+                    <VStack gap={2}>
+                      <Text as="p" type="label" color="secondary">
+                        Local API
+                      </Text>
+                      <HStack gap={2} vAlign="center">
+                        <Heading level={2}>Stopped</Heading>
+                        <Badge label="Offline" variant="neutral" />
+                      </HStack>
+                      <Text as="p" color="secondary">
+                        The desktop service is not running. Local-only service controls are being connected next.
+                      </Text>
+                    </VStack>
+                  </Card>
 
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+                  <Card padding={4} variant="default">
+                    <VStack gap={2}>
+                      <Text as="p" type="label" color="secondary">
+                        Registered models
+                      </Text>
+                      <Heading level={2}>{status?.installed_models ?? "—"}</Heading>
+                      <Text as="p" color="secondary">
+                        {status?.installed_models === 1 ? "One model is registered locally." : "Models are registered locally; nothing is downloaded automatically."}
+                      </Text>
+                    </VStack>
+                  </Card>
+                </HStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={2}>
+                  <Heading level={2}>Next step</Heading>
+                  <Text as="p" color="secondary">
+                    Import a GGUF file you already have, then choose an independently installed inference engine before starting a local endpoint.
+                  </Text>
+                  {error ? <Text as="p" color="primary">{error}</Text> : null}
+                </VStack>
+              </Section>
+            </VStack>
+          </LayoutContent>
+        }
+      />
+    </AppShell>
   );
 }
 

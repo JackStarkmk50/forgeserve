@@ -136,3 +136,18 @@ Completed and verified:
 - Stopped both local processes after the check.
 
 This verifies credential separation and proxy behavior for one local llama.cpp version. It does not add automatic engine installation or model downloads.
+
+## Milestone 9 — desktop overview
+
+**Status: complete for the read-only desktop slice**
+
+Completed and verified:
+
+- Replaced the starter Tauri screen with a responsive ForgeServe overview built from the shared Astryx design system.
+- Added a Tauri status command that reads the local model registry and drives the installed-model count in the application.
+- Added a functional status refresh action and clear stopped-service messaging instead of a non-functional start control.
+- Removed unused React and Vite starter assets.
+
+Not implemented in this slice:
+
+- Desktop model import, engine selection, and service controls. These require corresponding Tauri commands and lifecycle ownership before controls can be exposed.
