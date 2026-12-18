@@ -6,10 +6,11 @@ use std::{
 };
 
 use forgeserve_core::{
-    Compatibility, Engine, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess,
-    ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
+    Compatibility, Engine, EngineDownloadKind, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan,
+    LlamaProcess, ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
     RustingStrataProcess, StatusSnapshot, default_registry_path, detect_hardware,
     discover_huggingface_repository, download_model, download_model_artifact,
+    install_engine_binary,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve_until};
 
@@ -32,6 +33,11 @@ fn main() -> ExitCode {
             inspect_named_engine(engine, path)
         }
         [group, command, path] if group == "engine" && command == "inspect" => inspect_engine(path),
+        [group, command, engine, url, checksum, path]
+            if group == "engine" && command == "install" =>
+        {
+            install_engine(engine, url, checksum, path)
+        }
         [group, command] if group == "key" && command == "generate" => generate_key(),
         [command, options @ ..] if command == "serve" => serve_command(options),
         [group, command] if group == "model" && command == "list" => models(),
@@ -65,6 +71,9 @@ fn print_help() {
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
     println!("  engine inspect [engine] <path>  Check a local engine executable");
+    println!(
+        "  engine install <engine> <url> <sha256> <path>  Download and verify a selected engine binary"
+    );
     println!("  key generate  Generate an API key");
     println!(
         "  serve --api-key <key> [--listen <ip:port>] [--max-concurrent <count>] [--timeout-seconds <seconds>] [--backend <url> --backend-api-key <key>]"
@@ -190,6 +199,28 @@ fn inspect_named_engine(engine: &str, path: &str) -> ExitCode {
         _ => {
             eprintln!("Unknown engine: {engine}");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn install_engine(engine: &str, url: &str, checksum: &str, path: &str) -> ExitCode {
+    let Some(engine) = EngineDownloadKind::parse(engine) else {
+        eprintln!("Unknown engine: {engine}");
+        return ExitCode::from(2);
+    };
+    match install_engine_binary(engine, url, checksum, path) {
+        Ok(result) => {
+            println!(
+                "Installed verified engine ({} bytes) to {}",
+                result.bytes,
+                result.destination.display()
+            );
+            println!("SHA-256: {}", result.sha256);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Engine installation failed: {error}");
+            ExitCode::FAILURE
         }
     }
 }

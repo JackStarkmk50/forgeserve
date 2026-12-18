@@ -3,6 +3,7 @@
 //! This crate deliberately does not launch engines or transfer model data.
 
 mod catalog;
+mod engine_download;
 mod engines;
 mod hardware;
 mod models;
@@ -11,6 +12,9 @@ mod transfers;
 pub use catalog::{
     CatalogError, ModelRepository, RemoteModelArtifact, RemoteModelFile,
     discover_huggingface_repository,
+};
+pub use engine_download::{
+    EngineDownloadKind, EngineInstallError, EngineInstallResult, install_engine_binary,
 };
 pub use engines::{
     LlamaCapabilities, LlamaCapability, LlamaCppAdapter, LlamaError, LlamaInstallation,

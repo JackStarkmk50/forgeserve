@@ -375,3 +375,15 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added desktop controls for the local service's concurrent-request limit and upstream timeout.
 - The form defaults to one request and 120 seconds, and the Tauri command validates both values through the shared gateway configuration before the service starts.
+
+## Verified RustingStrata service — 2026-12-19
+
+- With explicit user approval, downloaded and registered Qwen3-0.6B-Q4_0.gguf from ggml-org/Qwen3-0.6B-GGUF (428,970,080 bytes) through ForgeServe's artifact transfer.
+- RustingStrata 1.8.6 loaded the fixture through the managed adapter; ForgeServe returned authenticated 200 responses from /ready, /v1/models, and /v1/chat/completions.
+- The observed completion returned 16 tokens at 3.8 tokens/second decode on this workstation. It is development evidence, not a release benchmark.
+
+## Explicit verified engine installation — 2026-12-19
+
+- Added forgeserve engine install <engine> <url> <sha256> <path> for a user-selected direct engine binary.
+- Installation stages the download, verifies SHA-256, checks the engine's required launch interface, and atomically places a new executable without overwriting an existing one.
+- No engine installation or update starts automatically; archive extraction and managed update discovery remain pending.

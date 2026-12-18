@@ -4,12 +4,13 @@ ForgeServe is a local-first application for managing compatible open-weight mode
 
 ## Current capabilities
 
-ForgeServe imports existing GGUF files, inspects user-selected llama.cpp executables, and hosts an authenticated local OpenAI-compatible gateway. It never downloads a model automatically. Inference engines remain independently installed and explicitly selected.
+ForgeServe imports existing GGUF files, inspects user-selected inference engines, and hosts an authenticated local OpenAI-compatible gateway. It never downloads a model automatically. Inference engine installation is explicit and checksum-verified.
 
 ```text
 cargo run -p forgeserve-cli -- doctor
 cargo run -p forgeserve-cli -- status
 cargo run -p forgeserve-cli -- engine list
+cargo run -p forgeserve-cli -- engine install llama.cpp <binary-url> <sha256> C:\\\\tools\\\\llama-server.exe
 cargo run -p forgeserve-cli -- engine inspect C:\\tools\\llama-server.exe
 cargo run -p forgeserve-cli -- key generate
 cargo run -p forgeserve-cli -- serve --api-key <generated-key>
@@ -30,7 +31,7 @@ For numbered GGUF shards, discovery groups the complete shard set and reports it
 
 `hardware` reports the detected CPU, memory, and mounted-disk capacity before a large model transfer or engine launch. GPU, VRAM, and acceleration reporting are not implemented yet.
 
-`engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
+Engine inspection runs only the selected executable's version and help commands. Engine installation runs only when the user supplies a supported engine, direct binary URL, SHA-256, and new destination. It stages the binary, verifies its digest, checks the engine's required launch flags, and atomically installs it without overwriting an existing executable. Archive extraction and automatic engine updates are not implemented yet.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
 
