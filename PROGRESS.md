@@ -113,3 +113,13 @@ Unverified:
 
 - The workflow has not run remotely because this repository has not been pushed by request.
 - The workflow does not package the desktop application; that waits for the Tauri implementation.
+
+## Real inference evidence — 2026-12-18
+
+- Installed llama.cpp `b13408` through WinGet and used its Vulkan Windows binary.
+- Downloaded the explicitly authorized Apache-2.0 `bartowski/Qwen2.5-0.5B-Instruct-GGUF` Q4_K_M development fixture (397,808,192 bytes).
+- Registered the fixture through `forgeserve model import`.
+- Loaded it with llama.cpp on `127.0.0.1:9931` using an API key and context size 1024.
+- Verified an authenticated `POST /v1/chat/completions` response with the expected text, then stopped the engine process.
+
+This is one Windows CPU smoke test, not a benchmark or a claim of support for the 35B target or RustingStrata.
