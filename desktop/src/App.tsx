@@ -81,6 +81,9 @@ function App() {
   const [selectedEngine, setSelectedEngine] = useState("llama.cpp");
   const [engine, setEngine] = useState<EngineInspection | null>(null);
   const [isCheckingEngine, setIsCheckingEngine] = useState(false);
+  const [engineDownloadUrl, setEngineDownloadUrl] = useState("");
+  const [engineChecksum, setEngineChecksum] = useState("");
+  const [isInstallingEngine, setIsInstallingEngine] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [removingModelId, setRemovingModelId] = useState("");
   const [serviceKey, setServiceKey] = useState("");
@@ -219,6 +222,29 @@ function App() {
     }
   }
 
+  async function installEngine() {
+    if (!enginePath.trim() || !engineDownloadUrl.trim() || !engineChecksum.trim()) {
+      return;
+    }
+    setIsInstallingEngine(true);
+    setError("");
+    try {
+      setEngine(await invoke<EngineInspection>("install_engine", {
+        engine: selectedEngine,
+        url: engineDownloadUrl.trim(),
+        checksum: engineChecksum.trim(),
+        path: enginePath.trim(),
+      }));
+      setEngineDownloadUrl("");
+      setEngineChecksum("");
+    } catch (cause) {
+      setEngine(null);
+      setError(cause instanceof Error ? cause.message : "Could not install this engine.");
+    } finally {
+      setIsInstallingEngine(false);
+    }
+  }
+
   async function startService() {
     if (!selectedModelId.trim() || !enginePath.trim()) {
       return;
@@ -333,7 +359,7 @@ function App() {
                       setSelectedEngine(value);
                       setEngine(null);
                     }}
-                    isDisabled={isCheckingEngine || status?.server === "running"}
+                    isDisabled={isCheckingEngine || isInstallingEngine || status?.server === "running"}
                   >
                     <SegmentedControlItem value="llama.cpp" label="llama.cpp" />
                     <SegmentedControlItem value="rusting-strata" label="RustingStrata" />
@@ -354,7 +380,7 @@ function App() {
                         }}
                         placeholder={selectedEngine === "llama.cpp" ? "C:\\Tools\\llama-server.exe" : "C:\\Tools\\rustingstrata.exe"}
                         width="100%"
-                        isDisabled={isCheckingEngine}
+                        isDisabled={isCheckingEngine || isInstallingEngine || status?.server === "running"}
                         hasAutoCorrect={false}
                         hasSpellCheck={false}
                       />
@@ -365,6 +391,47 @@ function App() {
                           type="submit"
                           isLoading={isCheckingEngine}
                           isDisabled={!enginePath.trim()}
+                        />
+                      </HStack>
+                    </FormLayout>
+                  </form>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void installEngine();
+                    }}
+                  >
+                    <FormLayout>
+                      <TextInput
+                        label="Direct engine binary URL"
+                        description="Use an official direct executable URL, not an archive."
+                        type="url"
+                        value={engineDownloadUrl}
+                        onChange={setEngineDownloadUrl}
+                        placeholder="https://example.com/engine.exe"
+                        width="100%"
+                        isDisabled={isInstallingEngine || status?.server === "running"}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                      <TextInput
+                        label="Published SHA-256"
+                        description="ForgeServe verifies this before it installs the engine."
+                        value={engineChecksum}
+                        onChange={setEngineChecksum}
+                        placeholder="64-character SHA-256"
+                        width="100%"
+                        isDisabled={isInstallingEngine || status?.server === "running"}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                      <HStack gap={2}>
+                        <Button
+                          label="Download, verify, and install"
+                          variant="secondary"
+                          type="submit"
+                          isLoading={isInstallingEngine}
+                          isDisabled={!enginePath.trim() || !engineDownloadUrl.trim() || !engineChecksum.trim()}
                         />
                       </HStack>
                     </FormLayout>

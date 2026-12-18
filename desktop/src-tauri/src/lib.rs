@@ -217,6 +217,24 @@ async fn download_repository_artifact(
 }
 
 #[tauri::command]
+async fn install_engine(
+    engine: String,
+    url: String,
+    checksum: String,
+    path: String,
+) -> Result<EngineInspection, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let engine_kind = forgeserve_core::EngineDownloadKind::parse(&engine)
+            .ok_or_else(|| "select a supported engine before installing it".to_owned())?;
+        let result = forgeserve_core::install_engine_binary(engine_kind, &url, &checksum, &path)
+            .map_err(|error| error.to_string())?;
+        inspect_engine(engine, result.destination.display().to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn inspect_engine(engine: String, path: String) -> Result<EngineInspection, String> {
     match engine.as_str() {
         "llama.cpp" => {
@@ -401,6 +419,7 @@ pub fn run() {
             download_and_import_model,
             discover_repository,
             download_repository_artifact,
+            install_engine,
             inspect_engine,
             start_service,
             stop_service

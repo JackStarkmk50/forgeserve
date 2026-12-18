@@ -387,3 +387,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Added forgeserve engine install <engine> <url> <sha256> <path> for a user-selected direct engine binary.
 - Installation stages the download, verifies SHA-256, checks the engine's required launch interface, and atomically places a new executable without overwriting an existing one.
 - No engine installation or update starts automatically; archive extraction and managed update discovery remain pending.
+
+## Desktop engine installation — 2026-12-19
+
+- Added a desktop action for a user-selected direct engine executable URL, SHA-256, and new destination path.
+- The app delegates to the shared staged, checksum-verified installer and immediately inspects a successful installation before marking it launch-ready.
