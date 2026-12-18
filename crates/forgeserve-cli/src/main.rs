@@ -131,6 +131,14 @@ fn hardware() -> ExitCode {
             disk.total_bytes
         );
     }
+    for gpu in hardware.gpus {
+        println!(
+            "GPU: {}  {} bytes VRAM  driver {}",
+            gpu.name,
+            gpu.total_vram_bytes,
+            gpu.driver_version.as_deref().unwrap_or("unavailable")
+        );
+    }
     ExitCode::SUCCESS
 }
 

@@ -29,7 +29,7 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 For numbered GGUF shards, discovery groups the complete shard set and reports its aggregate size. `model download-artifact <repo> <artifact> <directory>` is an explicit action that downloads every file in that set, reuses complete matching shards on retry, and preserves partial files for resume.
 
-`hardware` reports the detected CPU, memory, and mounted-disk capacity before a large model transfer or engine launch. GPU, VRAM, and acceleration reporting are not implemented yet.
+`hardware` reports the detected CPU, memory, mounted-disk capacity, and NVIDIA GPU/VRAM/driver data when the local NVIDIA utility is available. It does not infer acceleration support from a detected GPU.
 
 Engine inspection runs only the selected executable's version and help commands. Engine installation runs only when the user supplies a supported engine, direct binary URL, SHA-256, and new destination. It stages the binary, verifies its digest, checks the engine's required launch flags, and atomically installs it without overwriting an existing executable. Archive extraction and automatic engine updates are not implemented yet.
 

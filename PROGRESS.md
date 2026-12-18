@@ -403,3 +403,9 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Added an explicit CLI benchmark command for a registered model and selected managed engine.
 - It performs one warm-up plus configurable measured runs and emits JSON with per-run end-to-end latency, response size, median latency, and CPU/RAM metadata.
 - The runner starts no downloads and does not make recommendation claims.
+
+## NVIDIA hardware capacity — 2026-12-19
+
+- Added best-effort NVIDIA GPU, VRAM, and driver detection through the local nvidia-smi utility.
+- Systems without the utility continue to return a complete CPU/RAM/storage snapshot with an empty GPU list.
+- Acceleration compatibility remains an engine-specific runtime check rather than an inference from detected hardware.
