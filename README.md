@@ -1,0 +1,23 @@
+# ForgeServe
+
+ForgeServe is a local-first application for managing compatible open-weight models and serving them through an authenticated OpenAI-compatible API.
+
+## Milestone 1
+
+This repository currently contains the architecture foundation and an offline CLI baseline. It does not download models, install inference engines, launch a server, or claim compatibility that has not been tested.
+
+```text
+cargo run -p forgeserve-cli -- doctor
+cargo run -p forgeserve-cli -- status
+cargo run -p forgeserve-cli -- engine list
+cargo run -p forgeserve-cli -- model list
+```
+
+`forgeserve doctor` reports the current state and is safe to run without a network connection. The planned model-download workflow will always require an explicit command or user action.
+
+## Workspace
+
+- `crates/forgeserve-core`: shared domain types for the CLI, service, and desktop app.
+- `crates/forgeserve-cli`: headless command-line entry point.
+
+See [PROGRESS.md](PROGRESS.md) for the verified milestone state and the next implementation slice.

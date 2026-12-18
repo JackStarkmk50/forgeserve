@@ -1,0 +1,104 @@
+//! Shared domain types for `ForgeServe` front ends and services.
+//!
+//! This crate deliberately does not launch engines or transfer model data yet.
+
+/// The inference engines planned for integration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Engine {
+    LlamaCpp,
+    RustingStrata,
+}
+
+impl Engine {
+    /// A stable, machine-readable identifier.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::LlamaCpp => "llama.cpp",
+            Self::RustingStrata => "rusting-strata",
+        }
+    }
+
+    /// Returns every engine known to the application.
+    #[must_use]
+    pub const fn all() -> [Self; 2] {
+        [Self::LlamaCpp, Self::RustingStrata]
+    }
+}
+
+/// The distinction between known, verified, and unsupported combinations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Compatibility {
+    Untested,
+    Supported,
+    Unsupported,
+}
+
+impl Compatibility {
+    /// A label intended for terminal and user-interface presentation.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Untested => "untested",
+            Self::Supported => "supported",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+/// Current service state, intentionally conservative until an engine is running.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ServerState {
+    Stopped,
+    Starting,
+    Running,
+    Failed,
+}
+
+impl ServerState {
+    /// A label intended for terminal and user-interface presentation.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Stopped => "stopped",
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// A concise snapshot that can be shared by the CLI, service, and desktop app.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StatusSnapshot {
+    pub server: ServerState,
+    pub installed_models: usize,
+    pub active_requests: usize,
+}
+
+impl Default for StatusSnapshot {
+    fn default() -> Self {
+        Self {
+            server: ServerState::Stopped,
+            installed_models: 0,
+            active_requests: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Compatibility, Engine, ServerState, StatusSnapshot};
+
+    #[test]
+    fn engine_identifiers_are_stable() {
+        assert_eq!(Engine::LlamaCpp.id(), "llama.cpp");
+        assert_eq!(Engine::RustingStrata.id(), "rusting-strata");
+    }
+
+    #[test]
+    fn default_status_does_not_imply_a_running_server() {
+        assert_eq!(StatusSnapshot::default().server, ServerState::Stopped);
+        assert_eq!(Compatibility::Untested.label(), "untested");
+    }
+}

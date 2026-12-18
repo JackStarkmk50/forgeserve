@@ -1,0 +1,5 @@
+/target/
+*.partial
+*.gguf
+models/
+.env

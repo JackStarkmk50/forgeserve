@@ -1,0 +1,16 @@
+[package]
+name = "forgeserve-cli"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "forgeserve"
+path = "src/main.rs"
+
+[dependencies]
+forgeserve-core = { path = "../forgeserve-core" }
+
+[lints]
+workspace = true
