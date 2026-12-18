@@ -1,4 +1,4 @@
-use std::{fmt, path::Path};
+use std::{collections::BTreeMap, fmt, path::Path};
 
 use serde::Deserialize;
 
@@ -10,12 +10,21 @@ pub struct RemoteModelFile {
     pub download_url: String,
 }
 
+/// A complete standalone GGUF file or numbered GGUF shard set selected as one model artifact.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RemoteModelArtifact {
+    pub id: String,
+    pub files: Vec<RemoteModelFile>,
+    pub bytes: u64,
+}
+
 /// Read-only metadata for a Hugging Face model repository.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModelRepository {
     pub id: String,
     pub revision: String,
     pub gguf_files: Vec<RemoteModelFile>,
+    pub artifacts: Vec<RemoteModelArtifact>,
 }
 
 /// Errors from repository discovery. Discovery only fetches metadata; it never transfers models.
@@ -95,11 +104,64 @@ fn repository_from_entries(id: &str, revision: &str, entries: Vec<TreeEntry>) ->
         })
         .collect::<Vec<_>>();
     gguf_files.sort_by(|left, right| left.path.cmp(&right.path));
+    let artifacts = group_artifacts(&gguf_files);
     ModelRepository {
         id: id.to_owned(),
         revision: revision.to_owned(),
         gguf_files,
+        artifacts,
     }
+}
+
+fn group_artifacts(files: &[RemoteModelFile]) -> Vec<RemoteModelArtifact> {
+    let mut grouped = BTreeMap::<String, Vec<RemoteModelFile>>::new();
+    for file in files {
+        grouped
+            .entry(artifact_id(&file.path))
+            .or_default()
+            .push(file.clone());
+    }
+    grouped
+        .into_iter()
+        .map(|(id, mut files)| {
+            files.sort_by(|left, right| left.path.cmp(&right.path));
+            let bytes = files.iter().map(|file| file.bytes).sum();
+            RemoteModelArtifact { id, files, bytes }
+        })
+        .collect()
+}
+
+fn artifact_id(path: &str) -> String {
+    let source = Path::new(path);
+    let Some(name) = source.file_name().and_then(|name| name.to_str()) else {
+        return path.to_owned();
+    };
+    let Some(stem) = name.strip_suffix(".gguf") else {
+        return path.to_owned();
+    };
+    let Some((prefix_with_index, total_text)) = stem.rsplit_once("-of-") else {
+        return path.to_owned();
+    };
+    let Some((prefix, index_text)) = prefix_with_index.rsplit_once('-') else {
+        return path.to_owned();
+    };
+    let (Ok(index), Ok(total)) = (index_text.parse::<u32>(), total_text.parse::<u32>()) else {
+        return path.to_owned();
+    };
+    if index == 0 || total == 0 || index > total {
+        return path.to_owned();
+    }
+    source.parent().map_or_else(
+        || format!("{prefix}-of-{total:05}"),
+        |parent| {
+            let parent = parent.to_string_lossy();
+            if parent.is_empty() {
+                format!("{prefix}-of-{total:05}")
+            } else {
+                format!("{parent}/{prefix}-of-{total:05}")
+            }
+        },
+    )
 }
 
 fn normalize_repository(input: &str) -> Option<String> {
@@ -191,5 +253,30 @@ mod tests {
             repository.gguf_files[0].download_url,
             "https://huggingface.co/owner/model/resolve/main/quant/model%20file.gguf"
         );
+    }
+
+    #[test]
+    fn groups_numbered_shards_into_one_artifact() {
+        let repository = repository_from_entries(
+            "owner/model",
+            "main",
+            vec![
+                TreeEntry {
+                    path: "Q4/model-00002-of-00002.gguf".to_owned(),
+                    size: 20,
+                    kind: "file".to_owned(),
+                },
+                TreeEntry {
+                    path: "Q4/model-00001-of-00002.gguf".to_owned(),
+                    size: 10,
+                    kind: "file".to_owned(),
+                },
+            ],
+        );
+
+        assert_eq!(repository.artifacts.len(), 1);
+        assert_eq!(repository.artifacts[0].id, "Q4/model-of-00002");
+        assert_eq!(repository.artifacts[0].bytes, 30);
+        assert_eq!(repository.artifacts[0].files.len(), 2);
     }
 }

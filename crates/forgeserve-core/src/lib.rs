@@ -9,7 +9,8 @@ mod models;
 mod transfers;
 
 pub use catalog::{
-    CatalogError, ModelRepository, RemoteModelFile, discover_huggingface_repository,
+    CatalogError, ModelRepository, RemoteModelArtifact, RemoteModelFile,
+    discover_huggingface_repository,
 };
 pub use engines::{
     LlamaCapabilities, LlamaCapability, LlamaCppAdapter, LlamaError, LlamaInstallation,
@@ -18,7 +19,9 @@ pub use engines::{
 };
 pub use hardware::{HardwareSnapshot, StorageVolume, detect_hardware};
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
-pub use transfers::{DownloadError, DownloadResult, download_model};
+pub use transfers::{
+    ArtifactDownloadResult, DownloadError, DownloadResult, download_model, download_model_artifact,
+};
 
 /// The inference engines planned for integration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -289,6 +289,13 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - No model discovery, recommendation, or automatic download was added.
 - Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
 
+## Explicit GGUF shard-set transfers — 2026-12-18
+
+- Discovery now groups numbered GGUF shards into complete artifacts with aggregate size instead of presenting a shard as a standalone model.
+- Added `forgeserve model download-artifact <repo> <artifact> <directory>` for an explicit user-confirmed transfer of every artifact file.
+- A retry reuses completed shards only when their length matches repository metadata and keeps partial shards resumable.
+- Verified the Qwen4 target metadata: `UD-Q4_K_XL` is a two-file artifact totaling 36,239,364,384 bytes. No model artifact was transferred during verification.
+
 ## Hardware capacity baseline — 2026-12-18
 
 - Added a cross-platform hardware snapshot for CPU architecture and core count, total and available RAM, and mounted-disk available capacity.

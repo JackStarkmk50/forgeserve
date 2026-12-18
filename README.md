@@ -26,6 +26,8 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 `model discover <repo>` accepts a Hugging Face `owner/name` identifier or repository URL and lists available GGUF files, sizes, and direct download URLs. It reads repository metadata only; a transfer still requires the separate explicit `model download` command or desktop confirmation.
 
+For numbered GGUF shards, discovery groups the complete shard set and reports its aggregate size. `model download-artifact <repo> <artifact> <directory>` is an explicit action that downloads every file in that set, reuses complete matching shards on retry, and preserves partial files for resume.
+
 `hardware` reports the detected CPU, memory, and mounted-disk capacity before a large model transfer or engine launch. GPU, VRAM, and acceleration reporting are not implemented yet.
 
 `engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.

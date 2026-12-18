@@ -4,12 +4,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::RemoteModelArtifact;
+
 /// The completed result of an explicit model-file transfer.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DownloadResult {
     pub destination: PathBuf,
     pub bytes: u64,
     pub resumed: bool,
+}
+
+/// The completed result of a user-confirmed GGUF artifact transfer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactDownloadResult {
+    pub destination: PathBuf,
+    pub downloaded: Vec<DownloadResult>,
+    pub skipped_existing: Vec<PathBuf>,
 }
 
 /// Errors while transferring a model file selected by the user.
@@ -20,6 +30,8 @@ pub enum DownloadError {
     Http(reqwest::Error),
     UnexpectedStatus(reqwest::StatusCode),
     ResumeNotSupported,
+    InvalidArtifactPath(String),
+    ExistingArtifactFileSizeMismatch(PathBuf),
     Io(std::io::Error),
 }
 
@@ -41,6 +53,14 @@ impl std::fmt::Display for DownloadError {
             Self::ResumeNotSupported => write!(
                 formatter,
                 "the server did not honor the saved range; the partial file was kept unchanged"
+            ),
+            Self::InvalidArtifactPath(path) => {
+                write!(formatter, "artifact file has no usable name: {path}")
+            }
+            Self::ExistingArtifactFileSizeMismatch(path) => write!(
+                formatter,
+                "existing artifact file has an unexpected size: {}",
+                path.display()
             ),
             Self::Io(error) => write!(formatter, "download filesystem error: {error}"),
         }
@@ -134,6 +154,48 @@ pub fn download_model(
     })
 }
 
+/// Downloads every file in a user-selected GGUF artifact into one directory.
+///
+/// Existing files are reused only when their byte length matches repository metadata. New files
+/// preserve the same resumable, atomic transfer guarantees as [`download_model`].
+///
+/// # Errors
+///
+/// Returns an error when an artifact path is unsafe, an existing file has a different size, or a
+/// file transfer cannot complete. Completed files remain in place so a later explicit retry can
+/// continue unfinished shards.
+pub fn download_model_artifact(
+    artifact: &RemoteModelArtifact,
+    destination: impl AsRef<Path>,
+) -> Result<ArtifactDownloadResult, DownloadError> {
+    let destination = destination.as_ref().to_path_buf();
+    fs::create_dir_all(&destination)?;
+    let mut downloaded = Vec::new();
+    let mut skipped_existing = Vec::new();
+    for file in &artifact.files {
+        let name = Path::new(&file.path)
+            .file_name()
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| DownloadError::InvalidArtifactPath(file.path.clone()))?;
+        let file_destination = destination.join(name);
+        if file_destination.exists() {
+            if fs::metadata(&file_destination)?.len() != file.bytes {
+                return Err(DownloadError::ExistingArtifactFileSizeMismatch(
+                    file_destination,
+                ));
+            }
+            skipped_existing.push(file_destination);
+            continue;
+        }
+        downloaded.push(download_model(&file.download_url, &file_destination)?);
+    }
+    Ok(ArtifactDownloadResult {
+        destination,
+        downloaded,
+        skipped_existing,
+    })
+}
+
 fn partial_path(destination: &Path) -> PathBuf {
     let extension = destination
         .extension()
@@ -156,7 +218,8 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use super::download_model;
+    use super::{download_model, download_model_artifact};
+    use crate::{RemoteModelArtifact, RemoteModelFile};
 
     fn workspace() -> PathBuf {
         let nonce = SystemTime::now()
@@ -224,6 +287,39 @@ mod tests {
         assert_eq!(fs::read(&destination).expect("completed file"), b"partial");
         assert_eq!(result.bytes, 7);
         assert!(result.resumed);
+        fs::remove_dir_all(directory).expect("remove workspace");
+    }
+
+    #[test]
+    fn reuses_completed_artifact_shards_with_matching_sizes() {
+        let directory = workspace();
+        let destination = directory.join("artifact");
+        fs::create_dir_all(&destination).expect("destination");
+        let first = destination.join("model-00001-of-00002.gguf");
+        let second = destination.join("model-00002-of-00002.gguf");
+        fs::write(&first, b"one").expect("first fixture");
+        fs::write(&second, b"two").expect("second fixture");
+        let artifact = RemoteModelArtifact {
+            id: "model-of-00002".to_owned(),
+            files: vec![
+                RemoteModelFile {
+                    path: "model-00001-of-00002.gguf".to_owned(),
+                    bytes: 3,
+                    download_url: "http://127.0.0.1/first".to_owned(),
+                },
+                RemoteModelFile {
+                    path: "model-00002-of-00002.gguf".to_owned(),
+                    bytes: 3,
+                    download_url: "http://127.0.0.1/second".to_owned(),
+                },
+            ],
+            bytes: 6,
+        };
+
+        let result = download_model_artifact(&artifact, &destination).expect("reuse artifact");
+
+        assert_eq!(result.downloaded.len(), 0);
+        assert_eq!(result.skipped_existing.len(), 2);
         fs::remove_dir_all(directory).expect("remove workspace");
     }
 }

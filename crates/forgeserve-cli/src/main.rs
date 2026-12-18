@@ -9,7 +9,7 @@ use forgeserve_core::{
     Compatibility, Engine, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess,
     ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
     RustingStrataProcess, StatusSnapshot, default_registry_path, detect_hardware,
-    discover_huggingface_repository, download_model,
+    discover_huggingface_repository, download_model, download_model_artifact,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
 
@@ -37,6 +37,11 @@ fn main() -> ExitCode {
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, repository] if group == "model" && command == "discover" => {
             discover_model(repository)
+        }
+        [group, command, repository, artifact, path]
+            if group == "model" && command == "download-artifact" =>
+        {
+            download_artifact(repository, artifact, path)
         }
         [group, command, path] if group == "model" && command == "import" => import_model(path),
         [group, command, id] if group == "model" && command == "remove" => remove_model(id),
@@ -70,6 +75,9 @@ fn print_help() {
     println!("  model list   List locally registered models");
     println!("  model discover <repo>  List GGUF files from a Hugging Face repository");
     println!("  model download <url> <path>  Download a selected file with HTTP range resume");
+    println!(
+        "  model download-artifact <repo> <artifact> <directory>  Download a selected GGUF shard set"
+    );
     println!("  model import <path>  Validate and register an existing GGUF file");
     println!("  model remove <id>  Remove a model registration without deleting its files");
 }
@@ -216,14 +224,47 @@ fn discover_model(repository: &str) -> ExitCode {
         }
         Ok(repository) => {
             println!("{} ({})", repository.id, repository.revision);
-            for file in repository.gguf_files {
-                println!("{}  {} bytes", file.path, file.bytes);
-                println!("  {}", file.download_url);
+            for artifact in repository.artifacts {
+                println!(
+                    "{}  {} files  {} bytes",
+                    artifact.id,
+                    artifact.files.len(),
+                    artifact.bytes
+                );
             }
             ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("Model discovery failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn download_artifact(repository: &str, artifact_id: &str, path: &str) -> ExitCode {
+    let artifact = match discover_huggingface_repository(repository) {
+        Ok(repository) => repository
+            .artifacts
+            .into_iter()
+            .find(|artifact| artifact.id == artifact_id),
+        Err(error) => {
+            eprintln!("Model discovery failed: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(artifact) = artifact else {
+        eprintln!("Selected artifact was not found in the repository metadata.");
+        return ExitCode::from(2);
+    };
+    match download_model_artifact(&artifact, path) {
+        Ok(result) => {
+            println!("Artifact saved to {}", result.destination.display());
+            println!("downloaded files: {}", result.downloaded.len());
+            println!("reused files: {}", result.skipped_existing.len());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Artifact download failed: {error}");
             ExitCode::FAILURE
         }
     }
