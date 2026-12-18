@@ -35,6 +35,21 @@ fn main() -> ExitCode {
         {
             start_gateway("127.0.0.1:9931", api_key, Some(backend))
         }
+        [
+            command,
+            api_flag,
+            api_key,
+            listen_flag,
+            address,
+            backend_flag,
+            backend,
+        ] if command == "serve"
+            && api_flag == "--api-key"
+            && listen_flag == "--listen"
+            && backend_flag == "--backend" =>
+        {
+            start_gateway(address, api_key, Some(backend))
+        }
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, path] if group == "model" && command == "import" => import_model(path),
         [command, ..] => {
@@ -204,6 +219,7 @@ fn start_gateway(address: &str, api_key: &str, backend: Option<&str>) -> ExitCod
     };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_io()
+        .enable_time()
         .build()
     {
         Ok(runtime) => runtime,
