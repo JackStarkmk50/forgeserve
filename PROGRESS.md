@@ -288,3 +288,10 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Transfers retain the existing resumable partial-file behavior and run outside the desktop command thread.
 - No model discovery, recommendation, or automatic download was added.
 - Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
+
+## Gateway request safeguards — 2026-12-18
+
+- Added a one-request default concurrency limit for chat completions, with validated configuration for higher limits and upstream timeouts.
+- Holds the admission permit through a streamed completion so concurrent callers receive a structured `429` instead of overloading a local engine.
+- `/ready` now returns `200` only when the gateway has a configured inference backend; an engine-less gateway remains unavailable.
+- Added focused readiness and configuration tests, then verified formatting and strict workspace linting.

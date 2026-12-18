@@ -1,6 +1,6 @@
 //! Authenticated HTTP gateway primitives for `ForgeServe`.
 
-use std::{fmt, future::Future, net::SocketAddr, sync::Arc};
+use std::{fmt, future::Future, net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -12,9 +12,11 @@ use axum::{
     routing::{get, post},
 };
 use forgeserve_core::ModelRecord;
+use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
 use tower_http::limit::RequestBodyLimitLayer;
 
 /// Generates a printable API credential using operating-system randomness.
@@ -40,6 +42,8 @@ pub struct GatewayConfig {
     pub max_request_bytes: usize,
     backend: Option<reqwest::Url>,
     backend_api_key: Option<String>,
+    max_concurrent_requests: usize,
+    request_timeout: Duration,
 }
 
 impl GatewayConfig {
@@ -61,6 +65,8 @@ impl GatewayConfig {
             max_request_bytes,
             backend: None,
             backend_api_key: None,
+            max_concurrent_requests: 1,
+            request_timeout: Duration::from_secs(120),
         })
     }
 
@@ -97,6 +103,32 @@ impl GatewayConfig {
         self.backend_api_key = Some(api_key);
         Ok(self)
     }
+
+    /// Sets the maximum number of chat completions forwarded at once.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the limit is zero.
+    pub fn with_max_concurrent_requests(mut self, limit: usize) -> Result<Self, GatewayError> {
+        if limit == 0 {
+            return Err(GatewayError::InvalidConcurrencyLimit);
+        }
+        self.max_concurrent_requests = limit;
+        Ok(self)
+    }
+
+    /// Sets the upstream request timeout.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the timeout is zero.
+    pub fn with_request_timeout(mut self, timeout: Duration) -> Result<Self, GatewayError> {
+        if timeout.is_zero() {
+            return Err(GatewayError::InvalidRequestTimeout);
+        }
+        self.request_timeout = timeout;
+        Ok(self)
+    }
 }
 
 impl fmt::Debug for GatewayConfig {
@@ -106,6 +138,8 @@ impl fmt::Debug for GatewayConfig {
             .field("api_key", &"[redacted]")
             .field("max_request_bytes", &self.max_request_bytes)
             .field("backend", &self.backend)
+            .field("max_concurrent_requests", &self.max_concurrent_requests)
+            .field("request_timeout", &self.request_timeout)
             .field(
                 "backend_api_key",
                 &self.backend_api_key.as_ref().map(|_| "[redacted]"),
@@ -124,6 +158,8 @@ pub enum GatewayError {
     InvalidBackend,
     MissingBackendApiKey,
     BackendNotConfigured,
+    InvalidConcurrencyLimit,
+    InvalidRequestTimeout,
 }
 
 impl fmt::Display for GatewayError {
@@ -151,6 +187,12 @@ impl fmt::Display for GatewayError {
                     "a backend URL is required before setting its API key"
                 )
             }
+            Self::InvalidConcurrencyLimit => {
+                write!(formatter, "concurrency limit must be greater than zero")
+            }
+            Self::InvalidRequestTimeout => {
+                write!(formatter, "request timeout must be greater than zero")
+            }
         }
     }
 }
@@ -164,10 +206,16 @@ struct GatewayState {
     backend: Option<reqwest::Url>,
     backend_api_key: Option<String>,
     client: reqwest::Client,
+    requests: Arc<Semaphore>,
 }
 
 /// Builds a local API router. `/health` and `/ready` do not disclose model data; every `/v1`
 /// endpoint requires a bearer credential.
+///
+/// # Panics
+///
+/// Panics only if `reqwest` rejects the fixed client configuration constructed from a non-zero
+/// timeout that `GatewayConfig` has already validated.
 pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Router {
     let request_limit = config.max_request_bytes;
     let state = Arc::new(GatewayState {
@@ -175,7 +223,11 @@ pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Rou
         models: registered_models,
         backend: config.backend,
         backend_api_key: config.backend_api_key,
-        client: reqwest::Client::new(),
+        client: reqwest::Client::builder()
+            .timeout(config.request_timeout)
+            .build()
+            .expect("fixed local gateway client configuration is valid"),
+        requests: Arc::new(Semaphore::new(config.max_concurrent_requests)),
     });
     let protected = Router::new()
         .route("/models", get(models))
@@ -183,14 +235,14 @@ pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Rou
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_bearer_key,
-        ))
-        .with_state(state);
+        ));
 
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
         .nest("/v1", protected)
         .layer(RequestBodyLimitLayer::new(request_limit))
+        .with_state(state)
 }
 
 /// Serves the gateway on an already bound listener until the listener is shut down.
@@ -242,8 +294,12 @@ async fn health() -> &'static str {
     "ok"
 }
 
-async fn ready() -> StatusCode {
-    StatusCode::SERVICE_UNAVAILABLE
+async fn ready(State(state): State<Arc<GatewayState>>) -> StatusCode {
+    if state.backend.is_some() {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
 }
 
 async fn models(State(state): State<Arc<GatewayState>>) -> Json<ModelList> {
@@ -267,6 +323,9 @@ async fn chat_completions(
 ) -> Response {
     let Some(backend) = &state.backend else {
         return unavailable();
+    };
+    let Ok(permit) = Arc::clone(&state.requests).try_acquire_owned() else {
+        return too_many_requests();
     };
     let Ok(url) = backend.join("v1/chat/completions") else {
         return bad_gateway();
@@ -294,7 +353,12 @@ async fn chat_completions(
         return Response::builder()
             .status(status)
             .header(header::CONTENT_TYPE, content_type)
-            .body(Body::from_stream(response.bytes_stream()))
+            .body(Body::from_stream(response.bytes_stream().map(
+                move |item| {
+                    let _ = &permit;
+                    item
+                },
+            )))
             .unwrap_or_else(|_| bad_gateway());
     }
     match response.json::<Value>().await {
@@ -322,6 +386,18 @@ fn bad_gateway() -> Response {
             object: "error",
             message: "Configured inference engine could not complete the request.",
             error_type: "engine_unavailable",
+        }),
+    )
+        .into_response()
+}
+
+fn too_many_requests() -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(ApiError {
+            object: "error",
+            message: "The local inference engine is at its configured request limit.",
+            error_type: "rate_limit_error",
         }),
     )
         .into_response()
@@ -383,7 +459,7 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
-    use super::{GatewayConfig, router};
+    use super::{GatewayConfig, GatewayError, router};
 
     #[tokio::test]
     async fn health_is_public_but_models_need_a_key() {
@@ -463,5 +539,40 @@ mod tests {
             .expect("response");
 
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn readiness_requires_a_configured_backend() {
+        let app = router(
+            GatewayConfig::new("test-key", 1024)
+                .expect("config")
+                .with_backend("http://127.0.0.1:9932")
+                .expect("backend"),
+            Vec::new(),
+        );
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/ready")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn gateway_rejects_zero_limits() {
+        let config = GatewayConfig::new("test-key", 1024).expect("config");
+        assert!(matches!(
+            config.clone().with_max_concurrent_requests(0),
+            Err(GatewayError::InvalidConcurrencyLimit)
+        ));
+        assert!(matches!(
+            config.with_request_timeout(std::time::Duration::ZERO),
+            Err(GatewayError::InvalidRequestTimeout)
+        ));
     }
 }
