@@ -280,6 +280,23 @@ async fn chat_completions(
     };
     let status =
         StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    if payload
+        .get("stream")
+        .and_then(Value::as_bool)
+        .is_some_and(|stream| stream)
+        && status.is_success()
+    {
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .cloned()
+            .unwrap_or_else(|| header::HeaderValue::from_static("text/event-stream"));
+        return Response::builder()
+            .status(status)
+            .header(header::CONTENT_TYPE, content_type)
+            .body(Body::from_stream(response.bytes_stream()))
+            .unwrap_or_else(|_| bad_gateway());
+    }
     match response.json::<Value>().await {
         Ok(payload) => (status, Json(payload)).into_response(),
         Err(_) => bad_gateway(),

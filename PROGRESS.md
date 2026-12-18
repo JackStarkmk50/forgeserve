@@ -242,3 +242,17 @@ Completed and verified:
 Deferred:
 
 - Hugging Face repository discovery, quantization browsing, shard manifest resolution, checksum metadata, pause/cancel UI, and desktop transfer controls.
+
+## Milestone 17 — streaming chat proxy
+
+**Status: complete for the llama.cpp streaming smoke path**
+
+Completed and verified:
+
+- Added pass-through handling for successful `stream: true` chat-completion requests.
+- Verified authenticated Server-Sent Event chunks and the final `[DONE]` marker through ForgeServe to a local llama.cpp engine.
+- Preserved JSON response and structured-error handling for non-streaming requests and upstream failures.
+
+Unverified:
+
+- Tool-call response semantics, cancellation propagation, queueing, and multi-client streaming behavior.
