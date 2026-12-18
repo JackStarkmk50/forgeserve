@@ -296,6 +296,12 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Verified the target `unsloth/Qwen4-35B-A3B-GGUF` metadata tree live and covered identifier normalization and GGUF filtering with unit tests.
 - The user must still choose a file and explicitly start a transfer; no discovery action downloads a model.
 
+## Desktop GGUF discovery — 2026-12-18
+
+- Added a desktop Hugging Face repository field that lists discovered GGUF paths and advertised sizes.
+- Selecting `Use for download` only fills the URL in the separate confirmation form; it does not begin a transfer.
+- Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
+
 ## Gateway request safeguards — 2026-12-18
 
 - Added a one-request default concurrency limit for chat completions, with validated configuration for higher limits and upstream timeouts.

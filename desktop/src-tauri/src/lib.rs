@@ -53,6 +53,20 @@ struct DesktopModel {
 }
 
 #[derive(Serialize)]
+struct DesktopRepository {
+    id: String,
+    revision: String,
+    gguf_files: Vec<DesktopRemoteFile>,
+}
+
+#[derive(Serialize)]
+struct DesktopRemoteFile {
+    path: String,
+    bytes: u64,
+    download_url: String,
+}
+
+#[derive(Serialize)]
 struct EngineInspection {
     binary: String,
     version: String,
@@ -70,6 +84,22 @@ fn desktop_model(model: &ModelRecord) -> DesktopModel {
         id: model.id.clone(),
         display_name: model.display_name.clone(),
         bytes: model.bytes,
+    }
+}
+
+fn desktop_repository(repository: forgeserve_core::ModelRepository) -> DesktopRepository {
+    DesktopRepository {
+        id: repository.id,
+        revision: repository.revision,
+        gguf_files: repository
+            .gguf_files
+            .into_iter()
+            .map(|file| DesktopRemoteFile {
+                path: file.path,
+                bytes: file.bytes,
+                download_url: file.download_url,
+            })
+            .collect(),
     }
 }
 
@@ -113,6 +143,17 @@ async fn download_and_import_model(url: String, path: String) -> Result<DesktopM
             .map_err(|error| error.to_string())?;
         let model = registry.import(path).map_err(|error| error.to_string())?;
         Ok(desktop_model(model))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn discover_repository(repository: String) -> Result<DesktopRepository, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        forgeserve_core::discover_huggingface_repository(&repository)
+            .map(desktop_repository)
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -295,6 +336,7 @@ pub fn run() {
             import_model,
             remove_model,
             download_and_import_model,
+            discover_repository,
             inspect_engine,
             start_service,
             stop_service

@@ -38,6 +38,18 @@ type ServiceStart = {
   api_key: string;
 };
 
+type DesktopRepository = {
+  id: string;
+  revision: string;
+  gguf_files: DesktopRemoteFile[];
+};
+
+type DesktopRemoteFile = {
+  path: string;
+  bytes: number;
+  download_url: string;
+};
+
 function formatBytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
@@ -51,6 +63,9 @@ function App() {
   const [modelUrl, setModelUrl] = useState("");
   const [downloadPath, setDownloadPath] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
+  const [repositoryInput, setRepositoryInput] = useState("");
+  const [repository, setRepository] = useState<DesktopRepository | null>(null);
+  const [isDiscoveringRepository, setIsDiscoveringRepository] = useState(false);
   const [enginePath, setEnginePath] = useState("");
   const [selectedEngine, setSelectedEngine] = useState("llama.cpp");
   const [engine, setEngine] = useState<EngineInspection | null>(null);
@@ -114,6 +129,22 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not download this model.");
     } finally {
       setIsDownloading(false);
+    }
+  }
+
+  async function discoverRepository() {
+    if (!repositoryInput.trim()) {
+      return;
+    }
+    setIsDiscoveringRepository(true);
+    setError("");
+    try {
+      setRepository(await invoke<DesktopRepository>("discover_repository", { repository: repositoryInput.trim() }));
+    } catch (cause) {
+      setRepository(null);
+      setError(cause instanceof Error ? cause.message : "Could not load repository metadata.");
+    } finally {
+      setIsDiscoveringRepository(false);
     }
   }
 
@@ -330,6 +361,72 @@ function App() {
                       </HStack>
                     </FormLayout>
                   </form>
+                </VStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
+                  <Heading level={2}>Find GGUF files</Heading>
+                  <Text as="p" color="secondary">
+                    Paste a public Hugging Face repository URL or identifier to inspect its GGUF files and their advertised sizes. This only reads metadata.
+                  </Text>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void discoverRepository();
+                    }}
+                  >
+                    <FormLayout>
+                      <TextInput
+                        label="Hugging Face repository"
+                        value={repositoryInput}
+                        onChange={(value) => {
+                          setRepositoryInput(value);
+                          setRepository(null);
+                        }}
+                        placeholder="owner/model-name"
+                        width="100%"
+                        isDisabled={isDiscoveringRepository}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                      <HStack gap={2}>
+                        <Button
+                          label="Find GGUF files"
+                          variant="secondary"
+                          type="submit"
+                          isLoading={isDiscoveringRepository}
+                          isDisabled={!repositoryInput.trim()}
+                        />
+                      </HStack>
+                    </FormLayout>
+                  </form>
+                  {repository ? (
+                    <VStack gap={2}>
+                      <Text as="p" color="secondary">
+                        {repository.id} · {repository.gguf_files.length} GGUF files on {repository.revision}
+                      </Text>
+                      <List hasDividers edge="flush">
+                        {repository.gguf_files.map((file) => (
+                          <ListItem
+                            key={file.path}
+                            itemKey={file.path}
+                            label={file.path}
+                            description={formatBytes(file.bytes)}
+                            endContent={
+                              <Button
+                                label="Use for download"
+                                variant="secondary"
+                                onClick={() => {
+                                  setModelUrl(file.download_url);
+                                }}
+                              />
+                            }
+                          />
+                        ))}
+                      </List>
+                    </VStack>
+                  ) : null}
                 </VStack>
               </Section>
 
