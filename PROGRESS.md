@@ -409,3 +409,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Added best-effort NVIDIA GPU, VRAM, and driver detection through the local nvidia-smi utility.
 - Systems without the utility continue to return a complete CPU/RAM/storage snapshot with an empty GPU list.
 - Acceleration compatibility remains an engine-specific runtime check rather than an inference from detected hardware.
+
+## Desktop GPU capacity — 2026-12-19
+
+- Added responsive dashboard visibility for each detected NVIDIA GPU, its VRAM, and reported driver version.
+- The desktop remains explicit that GPU detection does not prove an engine's acceleration compatibility.

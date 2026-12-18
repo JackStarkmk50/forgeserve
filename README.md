@@ -41,7 +41,7 @@ The CLI handles Ctrl+C through graceful gateway shutdown; managed engine process
 
 Use managed mode only with a local, explicitly selected llama.cpp binary and a model already registered by ForgeServe. It starts the engine on loopback port `9932` by default with a private generated upstream key; no engine or model is downloaded. External-backend and managed-engine options are intentionally mutually exclusive.
 
-The desktop app can inspect an installed inference engine, explicitly download and SHA-256 verify a user-supplied direct engine binary, import an existing GGUF file, and start or stop a loopback-only local endpoint. Before starting, its Run locally panel lets the user set a positive concurrent-request limit and upstream timeout; the defaults remain one request and 120 seconds. Its generated gateway key is shown only for the active desktop session and is not written to disk.
+The desktop app can inspect an installed inference engine, explicitly download and SHA-256 verify a user-supplied direct engine binary, show detected NVIDIA GPU capacity, import an existing GGUF file, and start or stop a loopback-only local endpoint. Before starting, its Run locally panel lets the user set a positive concurrent-request limit and upstream timeout; the defaults remain one request and 120 seconds. Its generated gateway key is shown only for the active desktop session and is not written to disk.
 
 Copyable curl, Python, and JavaScript client examples are in [CLIENTS.md](CLIENTS.md).
 

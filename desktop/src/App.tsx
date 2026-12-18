@@ -27,6 +27,13 @@ type DesktopHardware = {
   total_memory_bytes: number;
   available_memory_bytes: number;
   available_storage_bytes: number;
+  gpus: DesktopGpu[];
+};
+
+type DesktopGpu = {
+  name: string;
+  total_vram_bytes: number;
+  driver_version: string | null;
 };
 
 type DesktopModel = {
@@ -341,6 +348,28 @@ function App() {
                       <Text as="p" color="secondary">
                         {status ? `${formatBytes(status.hardware.total_memory_bytes)} RAM total · ${formatBytes(status.hardware.available_storage_bytes)} free storage` : "Refresh to inspect local capacity."}
                       </Text>
+                    </VStack>
+                  </Card>
+
+                  <Card padding={4} variant="default">
+                    <VStack gap={2}>
+                      <Text as="p" type="label" color="secondary">
+                        GPU capacity
+                      </Text>
+                      {status?.hardware.gpus.length ? (
+                        status.hardware.gpus.map((gpu) => (
+                          <VStack key={gpu.name} gap={1}>
+                            <Heading level={2}>{formatBytes(gpu.total_vram_bytes)}</Heading>
+                            <Text as="p" color="secondary">
+                              {gpu.name} · driver {gpu.driver_version ?? "unavailable"}
+                            </Text>
+                          </VStack>
+                        ))
+                      ) : (
+                        <Text as="p" color="secondary">
+                          No NVIDIA GPU was detected through the local hardware utility.
+                        </Text>
+                      )}
                     </VStack>
                   </Card>
                 </HStack>

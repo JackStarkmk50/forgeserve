@@ -51,6 +51,14 @@ struct DesktopHardware {
     total_memory_bytes: u64,
     available_memory_bytes: u64,
     available_storage_bytes: u64,
+    gpus: Vec<DesktopGpu>,
+}
+
+#[derive(Serialize)]
+struct DesktopGpu {
+    name: String,
+    total_vram_bytes: u64,
+    driver_version: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -122,6 +130,15 @@ fn desktop_hardware() -> DesktopHardware {
             .map(|disk| disk.available_bytes)
             .max()
             .unwrap_or(0),
+        gpus: hardware
+            .gpus
+            .into_iter()
+            .map(|gpu| DesktopGpu {
+                name: gpu.name,
+                total_vram_bytes: gpu.total_vram_bytes,
+                driver_version: gpu.driver_version,
+            })
+            .collect(),
     }
 }
 
