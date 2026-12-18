@@ -164,3 +164,17 @@ Completed and verified:
 - Verified the managed gateway on `127.0.0.1:9933` with the development fixture and llama.cpp on `127.0.0.1:9932`; authenticated chat completion returned `200` with the expected `managed` response. The engine port no longer accepted connections after stopping the gateway.
 
 This remains a one-model Windows smoke path. It does not provide concurrent process management, service restart, or automatic engine/model installation.
+
+## Milestone 11 — desktop release pipeline
+
+**Status: workflow added; hosted execution pending a tagged release**
+
+Completed:
+
+- Replaced the remaining desktop product metadata with ForgeServe values.
+- Added a Windows and macOS Tauri packaging workflow for version tags.
+- The workflow creates a draft release, leaving publication and review as an explicit human step.
+
+Unverified:
+
+- The workflow has not run on GitHub because no branch or tag has been pushed by request.
