@@ -39,6 +39,7 @@ pub struct GatewayConfig {
     api_key: String,
     pub max_request_bytes: usize,
     backend: Option<reqwest::Url>,
+    backend_api_key: Option<String>,
 }
 
 impl GatewayConfig {
@@ -59,6 +60,7 @@ impl GatewayConfig {
             api_key,
             max_request_bytes,
             backend: None,
+            backend_api_key: None,
         })
     }
 
@@ -75,6 +77,26 @@ impl GatewayConfig {
         self.backend = Some(backend);
         Ok(self)
     }
+
+    /// Adds a credential for the explicitly selected inference backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the credential is empty or a backend has not been selected.
+    pub fn with_backend_api_key(
+        mut self,
+        api_key: impl Into<String>,
+    ) -> Result<Self, GatewayError> {
+        let api_key = api_key.into();
+        if api_key.trim().is_empty() {
+            return Err(GatewayError::MissingBackendApiKey);
+        }
+        if self.backend.is_none() {
+            return Err(GatewayError::BackendNotConfigured);
+        }
+        self.backend_api_key = Some(api_key);
+        Ok(self)
+    }
 }
 
 impl fmt::Debug for GatewayConfig {
@@ -84,6 +106,10 @@ impl fmt::Debug for GatewayConfig {
             .field("api_key", &"[redacted]")
             .field("max_request_bytes", &self.max_request_bytes)
             .field("backend", &self.backend)
+            .field(
+                "backend_api_key",
+                &self.backend_api_key.as_ref().map(|_| "[redacted]"),
+            )
             .finish()
     }
 }
@@ -96,6 +122,8 @@ pub enum GatewayError {
     InvalidAddress,
     UnrestrictedAddress,
     InvalidBackend,
+    MissingBackendApiKey,
+    BackendNotConfigured,
 }
 
 impl fmt::Display for GatewayError {
@@ -116,6 +144,13 @@ impl fmt::Display for GatewayError {
                 formatter,
                 "backend must be a valid URL without embedded credentials"
             ),
+            Self::MissingBackendApiKey => write!(formatter, "backend API key cannot be empty"),
+            Self::BackendNotConfigured => {
+                write!(
+                    formatter,
+                    "a backend URL is required before setting its API key"
+                )
+            }
         }
     }
 }
@@ -127,6 +162,7 @@ struct GatewayState {
     api_key: String,
     models: Vec<ModelRecord>,
     backend: Option<reqwest::Url>,
+    backend_api_key: Option<String>,
     client: reqwest::Client,
 }
 
@@ -138,6 +174,7 @@ pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Rou
         api_key: config.api_key,
         models: registered_models,
         backend: config.backend,
+        backend_api_key: config.backend_api_key,
         client: reqwest::Client::new(),
     });
     let protected = Router::new()
@@ -215,7 +252,11 @@ async fn chat_completions(
     let Ok(url) = backend.join("v1/chat/completions") else {
         return bad_gateway();
     };
-    let Ok(response) = state.client.post(url).json(&payload).send().await else {
+    let mut request = state.client.post(url).json(&payload);
+    if let Some(api_key) = &state.backend_api_key {
+        request = request.bearer_auth(api_key);
+    }
+    let Ok(response) = request.send().await else {
         return bad_gateway();
     };
     let status =

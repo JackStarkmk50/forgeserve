@@ -2,9 +2,9 @@
 
 ForgeServe is a local-first application for managing compatible open-weight models and serving them through an authenticated OpenAI-compatible API.
 
-## Milestone 1
+## Current capabilities
 
-This repository currently contains the architecture foundation and an offline CLI baseline. It does not download models, install inference engines, launch a server, or claim compatibility that has not been tested.
+ForgeServe imports existing GGUF files, inspects user-selected llama.cpp executables, and hosts an authenticated local OpenAI-compatible gateway. It never downloads a model automatically. Inference engines remain independently installed and explicitly selected.
 
 ```text
 cargo run -p forgeserve-cli -- doctor
@@ -13,6 +13,7 @@ cargo run -p forgeserve-cli -- engine list
 cargo run -p forgeserve-cli -- engine inspect C:\\tools\\llama-server.exe
 cargo run -p forgeserve-cli -- key generate
 cargo run -p forgeserve-cli -- serve --api-key <generated-key>
+cargo run -p forgeserve-cli -- serve --api-key <gateway-key> --backend http://127.0.0.1:8080 --backend-api-key <engine-key>
 cargo run -p forgeserve-cli -- model list
 cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 ```
@@ -21,7 +22,7 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 `engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
 
-`serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. It rejects all-interface binding; LAN exposure is not implemented yet. Generated keys are printed once and are not stored by this milestone.
+`serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
 
 ## Workspace
 

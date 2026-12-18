@@ -123,3 +123,16 @@ Unverified:
 - Verified an authenticated `POST /v1/chat/completions` response with the expected text, then stopped the engine process.
 
 This is one Windows CPU smoke test, not a benchmark or a claim of support for the 35B target or RustingStrata.
+
+## Milestone 8 — authenticated engine proxy
+
+**Status: complete for the local llama.cpp smoke path**
+
+Completed and verified:
+
+- Added an optional, redacted backend API key to the gateway configuration.
+- Added `serve --backend-api-key <key>`; it is rejected unless a backend URL is also supplied.
+- Verified the full local chain with the registered development fixture: a client authenticated to ForgeServe on `127.0.0.1:9932`, ForgeServe authenticated to llama.cpp on `127.0.0.1:9931`, and the chat-completions endpoint returned `200` with the expected `routed` response.
+- Stopped both local processes after the check.
+
+This verifies credential separation and proxy behavior for one local llama.cpp version. It does not add automatic engine installation or model downloads.
