@@ -309,6 +309,26 @@ async fn install_engine(
 }
 
 #[tauri::command]
+async fn run_benchmark(
+    model_id: String,
+    engine: String,
+    engine_path: String,
+    runs: usize,
+) -> Result<forgeserve_benchmark::BenchmarkReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        forgeserve_benchmark::run(&forgeserve_benchmark::BenchmarkOptions {
+            engine,
+            engine_binary: PathBuf::from(engine_path),
+            model_id,
+            runs,
+            engine_port: 9940,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn inspect_engine(engine: String, path: String) -> Result<EngineInspection, String> {
     match engine.as_str() {
         "llama.cpp" => {
@@ -495,6 +515,7 @@ pub fn run() {
             download_repository_artifact,
             cancel_transfer,
             install_engine,
+            run_benchmark,
             inspect_engine,
             start_service,
             stop_service

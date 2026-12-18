@@ -31,6 +31,8 @@ For numbered GGUF shards, discovery groups the complete shard set and reports it
 
 `hardware` reports the detected CPU, memory, mounted-disk capacity, and NVIDIA GPU/VRAM/driver data when the local NVIDIA utility is available. It does not infer acceleration support from a detected GPU.
 
+The desktop application can run the same local benchmark as the CLI against an explicitly selected, already registered model and checked engine. It uses one warm-up request followed by the chosen number of measured requests, keeps the engine loopback-only, and does not download or publish anything.
+
 Engine inspection runs only the selected executable's version and help commands. Engine installation runs only when the user supplies a supported engine, direct binary URL, SHA-256, and new destination. It stages the binary, verifies its digest, checks the engine's required launch flags, and atomically installs it without overwriting an existing executable. Archive extraction and automatic engine updates are not implemented yet.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.

@@ -53,6 +53,14 @@ type ServiceStart = {
   api_key: string;
 };
 
+type BenchmarkReport = {
+  engine: string;
+  model_id: string;
+  runs: { run: number; elapsed_ms: number; response_bytes: number }[];
+  median_elapsed_ms: number;
+  warmup_runs: number;
+};
+
 type DesktopRepository = {
   id: string;
   revision: string;
@@ -99,6 +107,9 @@ function App() {
   const [isStoppingService, setIsStoppingService] = useState(false);
   const [maxConcurrentRequests, setMaxConcurrentRequests] = useState(1);
   const [requestTimeoutSeconds, setRequestTimeoutSeconds] = useState(120);
+  const [benchmarkRuns, setBenchmarkRuns] = useState(3);
+  const [benchmark, setBenchmark] = useState<BenchmarkReport | null>(null);
+  const [isBenchmarking, setIsBenchmarking] = useState(false);
 
   async function refreshStatus() {
     setIsLoading(true);
@@ -211,6 +222,26 @@ function App() {
       await invoke("cancel_transfer", { transferId: activeTransferId });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not cancel this transfer.");
+    }
+  }
+
+  async function runBenchmark() {
+    if (!selectedModelId.trim() || !engine?.launch_ready || !enginePath.trim()) {
+      return;
+    }
+    setIsBenchmarking(true);
+    setError("");
+    try {
+      setBenchmark(await invoke<BenchmarkReport>("run_benchmark", {
+        modelId: selectedModelId.trim(),
+        engine: selectedEngine,
+        enginePath: enginePath.trim(),
+        runs: benchmarkRuns,
+      }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not complete the local benchmark.");
+    } finally {
+      setIsBenchmarking(false);
     }
   }
 
@@ -394,6 +425,52 @@ function App() {
                     </VStack>
                   </Card>
                 </HStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
+                  <Heading level={2}>Measure local performance</Heading>
+                  <Text as="p" color="secondary">
+                    Run one warm-up and a small set of measured requests against the selected local engine. This does not download anything or publish results.
+                  </Text>
+                  <FormLayout>
+                    <NumberInput
+                      label="Measured runs"
+                      min={1}
+                      step={1}
+                      value={benchmarkRuns}
+                      onChange={setBenchmarkRuns}
+                      isIntegerOnly
+                      hasNumberSteppers
+                      width="100%"
+                      isDisabled={isBenchmarking || status?.server === "running"}
+                    />
+                    <HStack gap={2} wrap="wrap">
+                      <Button
+                        label="Run local benchmark"
+                        variant="secondary"
+                        onClick={runBenchmark}
+                        isLoading={isBenchmarking}
+                        isDisabled={status?.server === "running" || !selectedModelId.trim() || !engine?.launch_ready}
+                      />
+                    </HStack>
+                  </FormLayout>
+                  {benchmark ? (
+                    <VStack gap={2}>
+                      <Text as="p">Median response time: {benchmark.median_elapsed_ms.toFixed(1)} ms</Text>
+                      <List hasDividers edge="flush">
+                        {benchmark.runs.map((sample) => (
+                          <ListItem
+                            key={sample.run}
+                            itemKey={String(sample.run)}
+                            label={`Run ${sample.run}`}
+                            description={`${sample.elapsed_ms.toFixed(1)} ms · ${sample.response_bytes} bytes`}
+                          />
+                        ))}
+                      </List>
+                    </VStack>
+                  ) : null}
+                </VStack>
               </Section>
 
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>

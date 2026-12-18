@@ -1,0 +1,16 @@
+[package]
+name = "forgeserve-benchmark"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+forgeserve-core = { path = "../forgeserve-core" }
+forgeserve-service = { path = "../forgeserve-service" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[lints]
+workspace = true

@@ -424,3 +424,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added a cancel action for active direct-model and selected-artifact transfers in the desktop application.
 - The desktop tracks each explicit transfer independently, requests cooperative cancellation, and keeps partial data available for a later retry.
+
+## Shared desktop benchmark runner — 2026-12-19
+
+- Moved the benchmark lifecycle into a shared crate so desktop and CLI use identical engine startup, warm-up, measured request, shutdown, and report behavior.
+- Added responsive desktop controls for measured runs and per-run results. Benchmarking remains an explicit local action and is disabled while the local service is running.
