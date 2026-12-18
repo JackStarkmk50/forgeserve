@@ -4,6 +4,14 @@ use serde::Serialize;
 struct DesktopStatus {
     server: &'static str,
     installed_models: usize,
+    models: Vec<DesktopModel>,
+}
+
+#[derive(Serialize)]
+struct DesktopModel {
+    id: String,
+    display_name: String,
+    bytes: u64,
 }
 
 #[tauri::command]
@@ -13,6 +21,15 @@ fn status() -> Result<DesktopStatus, String> {
     Ok(DesktopStatus {
         server: "stopped",
         installed_models: registry.models().len(),
+        models: registry
+            .models()
+            .iter()
+            .map(|model| DesktopModel {
+                id: model.id.clone(),
+                display_name: model.display_name.clone(),
+                bytes: model.bytes,
+            })
+            .collect(),
     })
 }
 

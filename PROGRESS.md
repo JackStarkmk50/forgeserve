@@ -178,3 +178,13 @@ Completed:
 Unverified:
 
 - The workflow has not run on GitHub because no branch or tag has been pushed by request.
+
+## Milestone 12 — desktop model inventory
+
+**Status: complete for read-only model visibility**
+
+Completed and verified:
+
+- Extended the desktop status bridge with the registered model ID, display name, and byte count.
+- Replaced the count-only desktop state with responsive model rows backed by the local registry.
+- Kept the empty state explicit: models must be imported from existing local GGUF files.

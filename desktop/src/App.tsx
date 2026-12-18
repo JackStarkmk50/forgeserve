@@ -6,6 +6,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
 import { Section } from "@astryxdesign/core/Section";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
@@ -13,7 +14,18 @@ import { Text } from "@astryxdesign/core/Text";
 type DesktopStatus = {
   server: "stopped";
   installed_models: number;
+  models: DesktopModel[];
 };
+
+type DesktopModel = {
+  id: string;
+  display_name: string;
+  bytes: number;
+};
+
+function formatBytes(bytes: number) {
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 function App() {
   const [status, setStatus] = useState<DesktopStatus | null>(null);
@@ -86,6 +98,33 @@ function App() {
                     </VStack>
                   </Card>
                 </HStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
+                  <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                    <Heading level={2}>Local models</Heading>
+                    <Text as="p" color="secondary">
+                      {status?.installed_models ?? "—"} registered
+                    </Text>
+                  </HStack>
+                  {status?.models.length ? (
+                    <List hasDividers edge="flush">
+                      {status.models.map((model) => (
+                        <ListItem
+                          key={model.id}
+                          itemKey={model.id}
+                          label={model.display_name}
+                          description={`${model.id} · ${formatBytes(model.bytes)}`}
+                        />
+                      ))}
+                    </List>
+                  ) : (
+                    <Text as="p" color="secondary">
+                      No models are registered yet. Import a GGUF file you already have to make it available here.
+                    </Text>
+                  )}
+                </VStack>
               </Section>
 
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
