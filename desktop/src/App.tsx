@@ -180,6 +180,10 @@ function App() {
     }
   }
 
+  const selectedArtifactFitsStorage = !selectedArtifact
+    || !status
+    || selectedArtifact.bytes <= status.hardware.available_storage_bytes;
+
   async function removeModel(model: DesktopModel) {
     setRemovingModelId(model.id);
     setError("");
@@ -471,27 +475,37 @@ function App() {
                         ))}
                       </List>
                       {selectedArtifact ? (
-                        <FormLayout>
-                          <TextInput
-                            label={`Save ${selectedArtifact.id} to`}
-                            value={artifactDestination}
-                            onChange={setArtifactDestination}
-                            placeholder="C:\\Models\\chosen-artifact"
-                            width="100%"
-                            isDisabled={isDownloadingArtifact}
-                            hasAutoCorrect={false}
-                            hasSpellCheck={false}
-                          />
-                          <HStack gap={2}>
-                            <Button
-                              label="Download selected artifact"
-                              variant="primary"
-                              onClick={downloadArtifact}
-                              isLoading={isDownloadingArtifact}
-                              isDisabled={!artifactDestination.trim()}
+                        <VStack gap={2}>
+                          <Text as="p" color="secondary">
+                            {formatBytes(selectedArtifact.bytes)} required · {status ? formatBytes(status.hardware.available_storage_bytes) : "capacity unavailable"} free on the largest mounted volume
+                          </Text>
+                          {!selectedArtifactFitsStorage ? (
+                            <Text as="p" color="primary">
+                              This artifact exceeds the currently reported free storage. Free space or select a smaller artifact before downloading.
+                            </Text>
+                          ) : null}
+                          <FormLayout>
+                            <TextInput
+                              label={`Save ${selectedArtifact.id} to`}
+                              value={artifactDestination}
+                              onChange={setArtifactDestination}
+                              placeholder="C:\\Models\\chosen-artifact"
+                              width="100%"
+                              isDisabled={isDownloadingArtifact}
+                              hasAutoCorrect={false}
+                              hasSpellCheck={false}
                             />
-                          </HStack>
-                        </FormLayout>
+                            <HStack gap={2}>
+                              <Button
+                                label="Download selected artifact"
+                                variant="primary"
+                                onClick={downloadArtifact}
+                                isLoading={isDownloadingArtifact}
+                                isDisabled={!artifactDestination.trim() || !selectedArtifactFitsStorage}
+                              />
+                            </HStack>
+                          </FormLayout>
+                        </VStack>
                       ) : null}
                     </VStack>
                   ) : null}

@@ -289,6 +289,12 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - No model discovery, recommendation, or automatic download was added.
 - Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
 
+## Artifact storage guard — 2026-12-18
+
+- The desktop compares a selected artifact’s aggregate size against the latest measured free storage before enabling its download action.
+- When capacity is insufficient, the action remains disabled and explains the constraint; the user can choose a smaller artifact or free storage first.
+- Verified the production desktop build and Astryx source/build checks.
+
 ## Explicit GGUF shard-set transfers — 2026-12-18
 
 - Discovery now groups numbered GGUF shards into complete artifacts with aggregate size instead of presenting a shard as a standalone model.
