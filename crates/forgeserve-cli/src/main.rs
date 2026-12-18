@@ -1,18 +1,26 @@
 use std::process::ExitCode;
 
-use forgeserve_core::{Compatibility, Engine, StatusSnapshot};
+use forgeserve_core::{
+    Compatibility, Engine, ModelRegistry, StatusSnapshot, default_registry_path,
+};
 
 fn main() -> ExitCode {
-    match std::env::args().nth(1).as_deref() {
-        None | Some("help" | "--help" | "-h") => {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.as_slice() {
+        [] => {
             print_help();
             ExitCode::SUCCESS
         }
-        Some("doctor") => doctor(),
-        Some("status") => status(),
-        Some("engine") if std::env::args().nth(2).as_deref() == Some("list") => engines(),
-        Some("model") if std::env::args().nth(2).as_deref() == Some("list") => models(),
-        Some(command) => {
+        [help] if matches!(help.as_str(), "help" | "--help" | "-h") => {
+            print_help();
+            ExitCode::SUCCESS
+        }
+        [command] if command == "doctor" => doctor(),
+        [command] if command == "status" => status(),
+        [group, command] if group == "engine" && command == "list" => engines(),
+        [group, command] if group == "model" && command == "list" => models(),
+        [group, command, path] if group == "model" && command == "import" => import_model(path),
+        [command, ..] => {
             eprintln!("Unknown command: {command}\\n");
             print_help();
             ExitCode::from(2)
@@ -28,12 +36,13 @@ fn print_help() {
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
     println!("  model list   List locally registered models");
+    println!("  model import <path>  Validate and register an existing GGUF file");
 }
 
 fn doctor() -> ExitCode {
     println!("ForgeServe doctor");
     println!("  core: available");
-    println!("  model transfer: not implemented");
+    println!("  model download: not implemented");
     println!("  inference engine: not installed");
     println!("  API gateway: not started");
     println!("  model downloads: disabled by design");
@@ -41,7 +50,10 @@ fn doctor() -> ExitCode {
 }
 
 fn status() -> ExitCode {
-    let snapshot = StatusSnapshot::default();
+    let mut snapshot = StatusSnapshot::default();
+    if let Ok(registry) = ModelRegistry::open(default_registry_path()) {
+        snapshot.installed_models = registry.models().len();
+    }
     println!("server: {}", snapshot.server.label());
     println!("installed models: {}", snapshot.installed_models);
     println!("active requests: {}", snapshot.active_requests);
@@ -56,7 +68,45 @@ fn engines() -> ExitCode {
 }
 
 fn models() -> ExitCode {
-    println!("No locally registered models.");
-    println!("Model acquisition is not part of this milestone.");
-    ExitCode::SUCCESS
+    match ModelRegistry::open(default_registry_path()) {
+        Ok(registry) if registry.models().is_empty() => {
+            println!("No locally registered models.");
+            ExitCode::SUCCESS
+        }
+        Ok(registry) => {
+            for model in registry.models() {
+                println!(
+                    "{}  {}  {} bytes",
+                    model.id, model.display_name, model.bytes
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Could not read local model registry: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn import_model(path: &str) -> ExitCode {
+    let registry_path = default_registry_path();
+    match ModelRegistry::open(registry_path).and_then(|mut registry| {
+        let model = registry.import(path)?;
+        Ok::<_, forgeserve_core::ModelError>((
+            model.id.clone(),
+            model.display_name.clone(),
+            model.bytes,
+        ))
+    }) {
+        Ok((id, name, bytes)) => {
+            println!("Registered {name} ({bytes} bytes)");
+            println!("id: {id}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Import failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

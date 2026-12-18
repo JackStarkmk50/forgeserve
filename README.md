@@ -11,9 +11,10 @@ cargo run -p forgeserve-cli -- doctor
 cargo run -p forgeserve-cli -- status
 cargo run -p forgeserve-cli -- engine list
 cargo run -p forgeserve-cli -- model list
+cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 ```
 
-`forgeserve doctor` reports the current state and is safe to run without a network connection. The planned model-download workflow will always require an explicit command or user action.
+`forgeserve doctor` reports the current state and is safe to run without a network connection. `model import` validates and registers an existing GGUF file in the per-user registry without copying or downloading it. The planned model-download workflow will always require an explicit command or user action.
 
 ## Workspace
 

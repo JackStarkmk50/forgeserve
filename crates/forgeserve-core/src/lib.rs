@@ -1,6 +1,10 @@
 //! Shared domain types for `ForgeServe` front ends and services.
 //!
-//! This crate deliberately does not launch engines or transfer model data yet.
+//! This crate deliberately does not launch engines or transfer model data.
+
+mod models;
+
+pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
 
 /// The inference engines planned for integration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
