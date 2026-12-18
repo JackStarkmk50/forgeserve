@@ -419,3 +419,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added a shared cooperative cancellation control for explicit model and GGUF artifact transfers.
 - Cancellation flushes and retains the partial file so a later explicit retry can resume instead of restarting.
+
+## Desktop transfer cancellation — 2026-12-19
+
+- Added a cancel action for active direct-model and selected-artifact transfers in the desktop application.
+- The desktop tracks each explicit transfer independently, requests cooperative cancellation, and keeps partial data available for a later retry.

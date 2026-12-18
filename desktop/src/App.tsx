@@ -78,6 +78,7 @@ function App() {
   const [modelUrl, setModelUrl] = useState("");
   const [downloadPath, setDownloadPath] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
+  const [activeTransferId, setActiveTransferId] = useState("");
   const [repositoryInput, setRepositoryInput] = useState("");
   const [repository, setRepository] = useState<DesktopRepository | null>(null);
   const [isDiscoveringRepository, setIsDiscoveringRepository] = useState(false);
@@ -140,8 +141,11 @@ function App() {
     }
     setIsDownloading(true);
     setError("");
+    const transferId = crypto.randomUUID();
+    setActiveTransferId(transferId);
     try {
       await invoke<DesktopModel>("download_and_import_model", {
+        transferId,
         url: modelUrl.trim(),
         path: downloadPath.trim(),
       });
@@ -151,6 +155,7 @@ function App() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not download this model.");
     } finally {
+      setActiveTransferId("");
       setIsDownloading(false);
     }
   }
@@ -177,8 +182,11 @@ function App() {
     }
     setIsDownloadingArtifact(true);
     setError("");
+    const transferId = crypto.randomUUID();
+    setActiveTransferId(transferId);
     try {
       await invoke<DesktopModel>("download_repository_artifact", {
+        transferId,
         repository: repository.id,
         artifactId: selectedArtifact.id,
         destination: artifactDestination.trim(),
@@ -189,7 +197,20 @@ function App() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not download this model artifact.");
     } finally {
+      setActiveTransferId("");
       setIsDownloadingArtifact(false);
+    }
+  }
+
+  async function cancelActiveTransfer() {
+    if (!activeTransferId) {
+      return;
+    }
+    setError("");
+    try {
+      await invoke("cancel_transfer", { transferId: activeTransferId });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not cancel this transfer.");
     }
   }
 
@@ -604,6 +625,9 @@ function App() {
                                 isLoading={isDownloadingArtifact}
                                 isDisabled={!artifactDestination.trim() || !selectedArtifactFitsStorage}
                               />
+                              {isDownloadingArtifact ? (
+                                <Button label="Cancel download" variant="secondary" onClick={cancelActiveTransfer} />
+                              ) : null}
                             </HStack>
                           </FormLayout>
                         </VStack>
@@ -654,6 +678,9 @@ function App() {
                           isLoading={isDownloading}
                           isDisabled={!modelUrl.trim() || !downloadPath.trim()}
                         />
+                        {isDownloading ? (
+                          <Button label="Cancel download" variant="secondary" onClick={cancelActiveTransfer} />
+                        ) : null}
                       </HStack>
                     </FormLayout>
                   </form>

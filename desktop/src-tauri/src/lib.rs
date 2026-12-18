@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     net::{IpAddr, Ipv4Addr},
     path::PathBuf,
     sync::{
@@ -10,7 +11,7 @@ use std::{
 };
 
 use forgeserve_core::{
-    LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
+    DownloadControl, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
     RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, serve_until};
@@ -23,6 +24,7 @@ const ENGINE_PORT: u16 = 9932;
 #[derive(Default)]
 struct DesktopState {
     service: Mutex<Option<RunningService>>,
+    transfers: Mutex<HashMap<String, DownloadControl>>,
 }
 
 struct RunningService {
@@ -142,6 +144,25 @@ fn desktop_hardware() -> DesktopHardware {
     }
 }
 
+fn start_transfer(state: &DesktopState, transfer_id: &str) -> Result<DownloadControl, String> {
+    let mut transfers = state
+        .transfers
+        .lock()
+        .map_err(|_| "transfer state is unavailable".to_owned())?;
+    if transfers.contains_key(transfer_id) {
+        return Err("a transfer with this identifier is already active".to_owned());
+    }
+    let control = DownloadControl::default();
+    transfers.insert(transfer_id.to_owned(), control.clone());
+    Ok(control)
+}
+
+fn finish_transfer(state: &DesktopState, transfer_id: &str) {
+    if let Ok(mut transfers) = state.transfers.lock() {
+        transfers.remove(transfer_id);
+    }
+}
+
 #[tauri::command]
 fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String> {
     let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
@@ -176,16 +197,26 @@ fn remove_model(state: tauri::State<'_, DesktopState>, id: String) -> Result<Des
 }
 
 #[tauri::command]
-async fn download_and_import_model(url: String, path: String) -> Result<DesktopModel, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        forgeserve_core::download_model(&url, &path).map_err(|error| error.to_string())?;
+async fn download_and_import_model(
+    state: tauri::State<'_, DesktopState>,
+    transfer_id: String,
+    url: String,
+    path: String,
+) -> Result<DesktopModel, String> {
+    let control = start_transfer(&state, &transfer_id)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        forgeserve_core::download_model_with_control(&url, &path, &control)
+            .map_err(|error| error.to_string())?;
         let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
             .map_err(|error| error.to_string())?;
         let model = registry.import(path).map_err(|error| error.to_string())?;
         Ok(desktop_model(model))
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+    .and_then(|result| result);
+    finish_transfer(&state, &transfer_id);
+    result
 }
 
 #[tauri::command]
@@ -201,11 +232,14 @@ async fn discover_repository(repository: String) -> Result<DesktopRepository, St
 
 #[tauri::command]
 async fn download_repository_artifact(
+    state: tauri::State<'_, DesktopState>,
+    transfer_id: String,
     repository: String,
     artifact_id: String,
     destination: String,
 ) -> Result<DesktopModel, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let control = start_transfer(&state, &transfer_id)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let repository = forgeserve_core::discover_huggingface_repository(&repository)
             .map_err(|error| error.to_string())?;
         let artifact = repository
@@ -220,8 +254,12 @@ async fn download_repository_artifact(
         let primary_name = std::path::Path::new(&primary.path)
             .file_name()
             .ok_or_else(|| "selected artifact has an invalid file name".to_owned())?;
-        let result = forgeserve_core::download_model_artifact(&artifact, &destination)
-            .map_err(|error| error.to_string())?;
+        let result = forgeserve_core::download_model_artifact_with_control(
+            &artifact,
+            &destination,
+            &control,
+        )
+        .map_err(|error| error.to_string())?;
         let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
             .map_err(|error| error.to_string())?;
         let model = registry
@@ -230,7 +268,26 @@ async fn download_repository_artifact(
         Ok(desktop_model(model))
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+    .and_then(|result| result);
+    finish_transfer(&state, &transfer_id);
+    result
+}
+
+#[tauri::command]
+fn cancel_transfer(
+    state: tauri::State<'_, DesktopState>,
+    transfer_id: String,
+) -> Result<(), String> {
+    let control = state
+        .transfers
+        .lock()
+        .map_err(|_| "transfer state is unavailable".to_owned())?
+        .get(&transfer_id)
+        .cloned()
+        .ok_or_else(|| "the transfer is no longer active".to_owned())?;
+    control.cancel();
+    Ok(())
 }
 
 #[tauri::command]
@@ -436,6 +493,7 @@ pub fn run() {
             download_and_import_model,
             discover_repository,
             download_repository_artifact,
+            cancel_transfer,
             install_engine,
             inspect_engine,
             start_service,
