@@ -34,6 +34,8 @@ For numbered GGUF shards, discovery groups the complete shard set and reports it
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
 
+The CLI handles Ctrl+C through graceful gateway shutdown; managed engine processes remain owned for that lifetime and are released when the server returns.
+
 `POST /v1/chat/completions` forwards ordinary JSON responses and, when the request includes `"stream": true`, forwards successful upstream Server-Sent Events without buffering the completion. The local gateway admits one chat request at a time by default and returns `429` when that limit is occupied, keeping small local engines responsive.
 
 Use managed mode only with a local, explicitly selected llama.cpp binary and a model already registered by ForgeServe. It starts the engine on loopback port `9932` by default with a private generated upstream key; no engine or model is downloaded. External-backend and managed-engine options are intentionally mutually exclusive.

@@ -11,7 +11,7 @@ use forgeserve_core::{
     RustingStrataProcess, StatusSnapshot, default_registry_path, detect_hardware,
     discover_huggingface_repository, download_model, download_model_artifact,
 };
-use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
+use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve_until};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -527,7 +527,12 @@ async fn run_gateway(
         ManagedEngine::LlamaCpp(process) => process.address(),
         ManagedEngine::RustingStrata(process) => process.address(),
     });
-    match serve(listener, config, models).await {
+    println!("Press Ctrl+C to stop the gateway cleanly.");
+    match serve_until(listener, config, models, async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Gateway stopped with an error: {error}");

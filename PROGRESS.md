@@ -295,6 +295,12 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - When capacity is insufficient, the action remains disabled and explains the constraint; the user can choose a smaller artifact or free storage first.
 - Verified the production desktop build and Astryx source/build checks.
 
+## CLI graceful shutdown — 2026-12-19
+
+- Routed CLI serving through the shared graceful-shutdown primitive and enabled Tokio console-signal support.
+- A live gateway-only listener started successfully on loopback and the workspace passed formatting, tests, and strict linting.
+- The automated session transport could not inject an operating-system Ctrl+C event, so interactive console-signal behavior remains unverified rather than claimed.
+
 ## Explicit GGUF shard-set transfers — 2026-12-18
 
 - Discovery now groups numbered GGUF shards into complete artifacts with aggregate size instead of presenting a shard as a standalone model.
