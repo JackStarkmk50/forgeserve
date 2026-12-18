@@ -301,3 +301,10 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Added `forgeserve model remove <id>` to remove a local registry entry.
 - The command and shared registry implementation never delete, move, or alter the GGUF files.
 - Added a regression test proving a removed registration leaves its source file intact, then verified formatting and strict workspace linting.
+
+## Desktop model deregistration — 2026-12-18
+
+- Added a `Remove registration` action to each desktop model row.
+- The action is disabled while the local service runs, and the Tauri command also rejects removal during service operation.
+- It removes only the registry record; the GGUF files remain on disk.
+- Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.

@@ -95,6 +95,17 @@ fn import_model(path: String) -> Result<DesktopModel, String> {
 }
 
 #[tauri::command]
+fn remove_model(state: tauri::State<'_, DesktopState>, id: String) -> Result<DesktopModel, String> {
+    if current_service(&state)?.0 == "running" {
+        return Err("stop the local service before removing a model registration".to_owned());
+    }
+    let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
+        .map_err(|error| error.to_string())?;
+    let model = registry.remove(&id).map_err(|error| error.to_string())?;
+    Ok(desktop_model(&model))
+}
+
+#[tauri::command]
 async fn download_and_import_model(url: String, path: String) -> Result<DesktopModel, String> {
     tauri::async_runtime::spawn_blocking(move || {
         forgeserve_core::download_model(&url, &path).map_err(|error| error.to_string())?;
@@ -282,6 +293,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             status,
             import_model,
+            remove_model,
             download_and_import_model,
             inspect_engine,
             start_service,

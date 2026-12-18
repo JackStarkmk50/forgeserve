@@ -56,6 +56,7 @@ function App() {
   const [engine, setEngine] = useState<EngineInspection | null>(null);
   const [isCheckingEngine, setIsCheckingEngine] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
+  const [removingModelId, setRemovingModelId] = useState("");
   const [serviceKey, setServiceKey] = useState("");
   const [isStartingService, setIsStartingService] = useState(false);
   const [isStoppingService, setIsStoppingService] = useState(false);
@@ -113,6 +114,22 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not download this model.");
     } finally {
       setIsDownloading(false);
+    }
+  }
+
+  async function removeModel(model: DesktopModel) {
+    setRemovingModelId(model.id);
+    setError("");
+    try {
+      await invoke<DesktopModel>("remove_model", { id: model.id });
+      if (selectedModelId === model.id) {
+        setSelectedModelId("");
+      }
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove this model registration.");
+    } finally {
+      setRemovingModelId("");
     }
   }
 
@@ -379,6 +396,17 @@ function App() {
                           itemKey={model.id}
                           label={model.display_name}
                           description={`${model.id} · ${formatBytes(model.bytes)}`}
+                          endContent={
+                            <Button
+                              label="Remove registration"
+                              variant="secondary"
+                              onClick={() => {
+                                void removeModel(model);
+                              }}
+                              isLoading={removingModelId === model.id}
+                              isDisabled={status?.server === "running" || Boolean(removingModelId)}
+                            />
+                          }
                         />
                       ))}
                     </List>
