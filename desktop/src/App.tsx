@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -105,6 +106,7 @@ function App() {
   const [serviceKey, setServiceKey] = useState("");
   const [isStartingService, setIsStartingService] = useState(false);
   const [isStoppingService, setIsStoppingService] = useState(false);
+  const [copied, setCopied] = useState("");
   const [maxConcurrentRequests, setMaxConcurrentRequests] = useState(1);
   const [requestTimeoutSeconds, setRequestTimeoutSeconds] = useState(120);
   const [benchmarkRuns, setBenchmarkRuns] = useState(3);
@@ -341,6 +343,17 @@ function App() {
     }
   }
 
+  async function copyToClipboard(value: string, label: string) {
+    setError("");
+    try {
+      await writeText(value);
+      setCopied(`${label} copied.`);
+    } catch (cause) {
+      setCopied("");
+      setError(cause instanceof Error ? cause.message : `Could not copy the ${label.toLowerCase()}.`);
+    }
+  }
+
   return (
     <AppShell height="auto" variant="surface">
       <Layout
@@ -376,6 +389,16 @@ function App() {
                       <Text as="p" color="secondary">
                         {status?.endpoint ?? "The desktop service is not running."}
                       </Text>
+                      {status?.endpoint ? (
+                        <Button
+                          label="Copy API endpoint"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            void copyToClipboard(`${status.endpoint}/v1`, "API endpoint");
+                          }}
+                        />
+                      ) : null}
                     </VStack>
                   </Card>
 
@@ -856,10 +879,21 @@ function App() {
                     </HStack>
                   </FormLayout>
                   {serviceKey ? (
-                    <Text as="p" color="secondary">
-                      API key for this session: {serviceKey}
-                    </Text>
+                    <VStack gap={2}>
+                      <Text as="p" color="secondary">
+                        API key for this session: {serviceKey}
+                      </Text>
+                      <Button
+                        label="Copy API key"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          void copyToClipboard(serviceKey, "API key");
+                        }}
+                      />
+                    </VStack>
                   ) : null}
+                  {copied ? <Text as="p" color="secondary">{copied}</Text> : null}
                 </VStack>
               </Section>
 

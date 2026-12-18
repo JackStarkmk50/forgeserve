@@ -434,3 +434,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - CI now verifies the production frontend build and Astryx component checks alongside Rust formatting, linting, and tests on Windows and Linux.
 - Draft release automation now includes Windows, Linux, and native Apple Silicon and Intel macOS bundles. Hosted execution remains pending a pull request or version tag.
+
+## Desktop API detail copying — 2026-12-19
+
+- Added explicit copy actions for the running local API endpoint and session-only gateway key.
+- Clipboard access is limited to user-initiated plain-text writes; the application does not read the clipboard or persist the generated key.
