@@ -295,3 +295,9 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Holds the admission permit through a streamed completion so concurrent callers receive a structured `429` instead of overloading a local engine.
 - `/ready` now returns `200` only when the gateway has a configured inference backend; an engine-less gateway remains unavailable.
 - Added focused readiness and configuration tests, then verified formatting and strict workspace linting.
+
+## Safe model deregistration — 2026-12-18
+
+- Added `forgeserve model remove <id>` to remove a local registry entry.
+- The command and shared registry implementation never delete, move, or alter the GGUF files.
+- Added a regression test proving a removed registration leaves its source file intact, then verified formatting and strict workspace linting.

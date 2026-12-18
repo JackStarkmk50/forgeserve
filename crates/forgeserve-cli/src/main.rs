@@ -34,6 +34,7 @@ fn main() -> ExitCode {
         [command, options @ ..] if command == "serve" => serve_command(options),
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, path] if group == "model" && command == "import" => import_model(path),
+        [group, command, id] if group == "model" && command == "remove" => remove_model(id),
         [group, command, url, path] if group == "model" && command == "download" => {
             download(url, path)
         }
@@ -63,6 +64,7 @@ fn print_help() {
     println!("  model list   List locally registered models");
     println!("  model download <url> <path>  Download a selected file with HTTP range resume");
     println!("  model import <path>  Validate and register an existing GGUF file");
+    println!("  model remove <id>  Remove a model registration without deleting its files");
 }
 
 fn doctor() -> ExitCode {
@@ -192,6 +194,24 @@ fn import_model(path: &str) -> ExitCode {
         }
         Err(error) => {
             eprintln!("Import failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn remove_model(id: &str) -> ExitCode {
+    match ModelRegistry::open(default_registry_path()).and_then(|mut registry| registry.remove(id))
+    {
+        Ok(model) => {
+            println!("Removed registration for {}", model.display_name);
+            println!(
+                "Model files were not deleted: {}",
+                model.primary_path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Could not remove model registration: {error}");
             ExitCode::FAILURE
         }
     }

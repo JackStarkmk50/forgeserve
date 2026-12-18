@@ -35,6 +35,7 @@ pub enum ModelError {
     NotGguf(PathBuf),
     InvalidGguf(PathBuf, &'static str),
     MissingShard(PathBuf),
+    ModelNotRegistered(String),
 }
 
 impl std::fmt::Display for ModelError {
@@ -52,6 +53,7 @@ impl std::fmt::Display for ModelError {
                 )
             }
             Self::MissingShard(path) => write!(formatter, "missing GGUF shard: {}", path.display()),
+            Self::ModelNotRegistered(id) => write!(formatter, "model is not registered: {id}"),
         }
     }
 }
@@ -156,6 +158,23 @@ impl ModelRegistry {
         self.models
             .last()
             .ok_or_else(|| ModelError::Io(std::io::Error::other("model record was not inserted")))
+    }
+
+    /// Removes a model registration without touching the model files on disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the model ID is not registered or the updated registry cannot be
+    /// persisted.
+    pub fn remove(&mut self, id: &str) -> Result<ModelRecord, ModelError> {
+        let index = self
+            .models
+            .iter()
+            .position(|model| model.id == id)
+            .ok_or_else(|| ModelError::ModelNotRegistered(id.to_owned()))?;
+        let model = self.models.remove(index);
+        self.save()?;
+        Ok(model)
     }
 
     fn save(&self) -> Result<(), ModelError> {
@@ -319,6 +338,26 @@ mod tests {
             registry.import(first),
             Err(ModelError::MissingShard(_))
         ));
+        fs::remove_dir_all(directory).expect("remove test workspace");
+    }
+
+    #[test]
+    fn removes_a_registration_without_removing_its_file() {
+        let directory = workspace();
+        let model_path = directory.join("fixture.gguf");
+        write_gguf(&model_path);
+        let mut registry = ModelRegistry::open(directory.join("models.json")).expect("registry");
+        let id = registry
+            .import(&model_path)
+            .expect("valid model")
+            .id
+            .clone();
+
+        let removed = registry.remove(&id).expect("remove registration");
+
+        assert_eq!(removed.id, id);
+        assert!(model_path.is_file());
+        assert_eq!(registry.models().len(), 0);
         fs::remove_dir_all(directory).expect("remove test workspace");
     }
 }

@@ -22,6 +22,8 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 `forgeserve doctor` reports the current state and is safe to run without a network connection. `model import` validates and registers an existing GGUF file in the per-user registry without copying or downloading it. `model download` only runs when invoked with a direct file URL and destination; it saves partial data beside the destination and uses HTTP range requests to resume when the server supports them. A completed destination is never overwritten.
 
+`model remove <id>` removes a registration only. It never deletes or moves the GGUF files, so the file can be re-imported later.
+
 `engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
