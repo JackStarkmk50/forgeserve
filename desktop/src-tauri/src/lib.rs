@@ -1,3 +1,4 @@
+use forgeserve_core::ModelRecord;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -14,6 +15,14 @@ struct DesktopModel {
     bytes: u64,
 }
 
+fn desktop_model(model: &ModelRecord) -> DesktopModel {
+    DesktopModel {
+        id: model.id.clone(),
+        display_name: model.display_name.clone(),
+        bytes: model.bytes,
+    }
+}
+
 #[tauri::command]
 fn status() -> Result<DesktopStatus, String> {
     let registry = forgeserve_core::ModelRegistry::open(forgeserve_core::default_registry_path())
@@ -21,23 +30,24 @@ fn status() -> Result<DesktopStatus, String> {
     Ok(DesktopStatus {
         server: "stopped",
         installed_models: registry.models().len(),
-        models: registry
-            .models()
-            .iter()
-            .map(|model| DesktopModel {
-                id: model.id.clone(),
-                display_name: model.display_name.clone(),
-                bytes: model.bytes,
-            })
-            .collect(),
+        models: registry.models().iter().map(desktop_model).collect(),
     })
+}
+
+#[tauri::command]
+fn import_model(path: String) -> Result<DesktopModel, String> {
+    let mut registry =
+        forgeserve_core::ModelRegistry::open(forgeserve_core::default_registry_path())
+            .map_err(|error| error.to_string())?;
+    let model = registry.import(path).map_err(|error| error.to_string())?;
+    Ok(desktop_model(model))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![status])
+        .invoke_handler(tauri::generate_handler![status, import_model])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -4,12 +4,14 @@ import { AppShell } from "@astryxdesign/core/AppShell";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Section } from "@astryxdesign/core/Section";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
 
 type DesktopStatus = {
   server: "stopped";
@@ -31,6 +33,8 @@ function App() {
   const [status, setStatus] = useState<DesktopStatus | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [modelPath, setModelPath] = useState("");
+  const [isImporting, setIsImporting] = useState(false);
 
   async function refreshStatus() {
     setIsLoading(true);
@@ -47,6 +51,23 @@ function App() {
   useEffect(() => {
     void refreshStatus();
   }, []);
+
+  async function importModel() {
+    if (!modelPath.trim()) {
+      return;
+    }
+    setIsImporting(true);
+    setError("");
+    try {
+      await invoke<DesktopModel>("import_model", { path: modelPath.trim() });
+      setModelPath("");
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not import this model.");
+    } finally {
+      setIsImporting(false);
+    }
+  }
 
   return (
     <AppShell height="auto" variant="surface">
@@ -98,6 +119,43 @@ function App() {
                     </VStack>
                   </Card>
                 </HStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
+                  <Heading level={2}>Import a local model</Heading>
+                  <Text as="p" color="secondary">
+                    Paste the path to an existing GGUF file. ForgeServe validates and registers it in place; it does not copy or download the file.
+                  </Text>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void importModel();
+                    }}
+                  >
+                    <FormLayout>
+                      <TextInput
+                        label="GGUF file path"
+                        value={modelPath}
+                        onChange={setModelPath}
+                        placeholder="C:\\Models\\example.gguf"
+                        width="100%"
+                        isDisabled={isImporting}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                      <HStack gap={2}>
+                        <Button
+                          label="Import model"
+                          variant="primary"
+                          type="submit"
+                          isLoading={isImporting}
+                          isDisabled={!modelPath.trim()}
+                        />
+                      </HStack>
+                    </FormLayout>
+                  </form>
+                </VStack>
               </Section>
 
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>

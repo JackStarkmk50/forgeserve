@@ -188,3 +188,17 @@ Completed and verified:
 - Extended the desktop status bridge with the registered model ID, display name, and byte count.
 - Replaced the count-only desktop state with responsive model rows backed by the local registry.
 - Kept the empty state explicit: models must be imported from existing local GGUF files.
+
+## Milestone 13 — desktop local import
+
+**Status: complete for typed-path import**
+
+Completed and verified:
+
+- Added a desktop GGUF-path form backed by the same registry validation and persistence as the CLI.
+- Importing only registers the selected existing file; it does not copy, move, or download model data.
+- Refreshes the desktop inventory after a successful import and surfaces registration errors in the application.
+
+Deferred:
+
+- Native file-picker integration. The typed path keeps the operation explicit while avoiding a new desktop dependency in this slice.
