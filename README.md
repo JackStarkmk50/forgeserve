@@ -16,10 +16,11 @@ cargo run -p forgeserve-cli -- serve --api-key <generated-key>
 cargo run -p forgeserve-cli -- serve --api-key <gateway-key> --backend http://127.0.0.1:8080 --backend-api-key <engine-key>
 cargo run -p forgeserve-cli -- serve --api-key <gateway-key> --engine llama.cpp --engine-binary C:\\tools\\llama-server.exe --model <registered-model-id>
 cargo run -p forgeserve-cli -- model list
+cargo run -p forgeserve-cli -- model download <direct-file-url> C:\\Models\\model.gguf
 cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 ```
 
-`forgeserve doctor` reports the current state and is safe to run without a network connection. `model import` validates and registers an existing GGUF file in the per-user registry without copying or downloading it. The planned model-download workflow will always require an explicit command or user action.
+`forgeserve doctor` reports the current state and is safe to run without a network connection. `model import` validates and registers an existing GGUF file in the per-user registry without copying or downloading it. `model download` only runs when invoked with a direct file URL and destination; it saves partial data beside the destination and uses HTTP range requests to resume when the server supports them. A completed destination is never overwritten.
 
 `engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
 

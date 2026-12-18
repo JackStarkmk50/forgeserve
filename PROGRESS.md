@@ -227,3 +227,18 @@ Completed and verified:
 Unverified:
 
 - The desktop controls have passed build, lint, and test checks but have not yet been operated through a live Tauri window. The equivalent managed CLI route has a recorded real-engine smoke test.
+
+## Milestone 16 — explicit resumable model transfer
+
+**Status: complete for direct-file URL transfers**
+
+Completed and verified:
+
+- Added `forgeserve model download <url> <path>` as an explicit user action; no model transfer starts automatically.
+- Stores incomplete data in a sibling `.partial` file and resumes with an HTTP `Range` request when available.
+- Refuses to silently restart a partial transfer if the server ignores the range, and never overwrites a completed destination.
+- Added local HTTP fixture tests for both new and resumed transfers.
+
+Deferred:
+
+- Hugging Face repository discovery, quantization browsing, shard manifest resolution, checksum metadata, pause/cancel UI, and desktop transfer controls.

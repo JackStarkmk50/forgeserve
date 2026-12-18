@@ -4,12 +4,14 @@
 
 mod engines;
 mod models;
+mod transfers;
 
 pub use engines::{
     LlamaCapabilities, LlamaCapability, LlamaCppAdapter, LlamaError, LlamaInstallation,
     LlamaLaunchPlan, LlamaProcess,
 };
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
+pub use transfers::{DownloadError, DownloadResult, download_model};
 
 /// The inference engines planned for integration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

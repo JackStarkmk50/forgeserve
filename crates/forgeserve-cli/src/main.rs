@@ -7,7 +7,7 @@ use std::{
 
 use forgeserve_core::{
     Compatibility, Engine, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess,
-    ModelRecord, ModelRegistry, StatusSnapshot, default_registry_path,
+    ModelRecord, ModelRegistry, StatusSnapshot, default_registry_path, download_model,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
 
@@ -30,6 +30,9 @@ fn main() -> ExitCode {
         [command, options @ ..] if command == "serve" => serve_command(options),
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, path] if group == "model" && command == "import" => import_model(path),
+        [group, command, url, path] if group == "model" && command == "download" => {
+            download(url, path)
+        }
         [command, ..] => {
             eprintln!("Unknown command: {command}\\n");
             print_help();
@@ -54,6 +57,7 @@ fn print_help() {
         "  serve --api-key <key> --engine llama.cpp --engine-binary <path> --model <id> [--engine-port <port>]"
     );
     println!("  model list   List locally registered models");
+    println!("  model download <url> <path>  Download a selected file with HTTP range resume");
     println!("  model import <path>  Validate and register an existing GGUF file");
 }
 
@@ -65,7 +69,7 @@ fn doctor() -> ExitCode {
     println!("ForgeServe doctor");
     println!("  core: available");
     println!("  logical CPUs: {logical_cpus}");
-    println!("  model download: not implemented");
+    println!("  model download: explicit URL only");
     println!("  inference engine: not installed");
     println!("  API gateway: not started");
     println!("  model downloads: disabled by design");
@@ -162,6 +166,24 @@ fn import_model(path: &str) -> ExitCode {
         }
         Err(error) => {
             eprintln!("Import failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn download(url: &str, path: &str) -> ExitCode {
+    match download_model(url, path) {
+        Ok(result) => {
+            println!(
+                "Downloaded {} bytes to {}",
+                result.bytes,
+                result.destination.display()
+            );
+            println!("resumed: {}", result.resumed);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Download failed: {error}");
             ExitCode::FAILURE
         }
     }

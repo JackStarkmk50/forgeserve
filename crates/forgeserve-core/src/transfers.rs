@@ -1,0 +1,229 @@
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+/// The completed result of an explicit model-file transfer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DownloadResult {
+    pub destination: PathBuf,
+    pub bytes: u64,
+    pub resumed: bool,
+}
+
+/// Errors while transferring a model file selected by the user.
+#[derive(Debug)]
+pub enum DownloadError {
+    InvalidDestination(PathBuf),
+    DestinationExists(PathBuf),
+    Http(reqwest::Error),
+    UnexpectedStatus(reqwest::StatusCode),
+    ResumeNotSupported,
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for DownloadError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidDestination(path) => {
+                write!(
+                    formatter,
+                    "destination has no parent directory: {}",
+                    path.display()
+                )
+            }
+            Self::DestinationExists(path) => {
+                write!(formatter, "destination already exists: {}", path.display())
+            }
+            Self::Http(error) => write!(formatter, "download request failed: {error}"),
+            Self::UnexpectedStatus(status) => write!(formatter, "download returned HTTP {status}"),
+            Self::ResumeNotSupported => write!(
+                formatter,
+                "the server did not honor the saved range; the partial file was kept unchanged"
+            ),
+            Self::Io(error) => write!(formatter, "download filesystem error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for DownloadError {}
+
+impl From<reqwest::Error> for DownloadError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Http(error)
+    }
+}
+
+impl From<std::io::Error> for DownloadError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// Downloads a user-selected URL to a new file, preserving partial bytes for a later resume.
+///
+/// The destination is never overwritten. If an existing partial transfer is present, the server
+/// must respond to the requested HTTP range; otherwise the partial file remains untouched.
+///
+/// # Errors
+///
+/// Returns an error when the destination cannot be prepared, the server fails, or the transfer
+/// cannot be completed atomically.
+pub fn download_model(
+    url: &str,
+    destination: impl AsRef<Path>,
+) -> Result<DownloadResult, DownloadError> {
+    let destination = destination.as_ref().to_path_buf();
+    let parent = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| DownloadError::InvalidDestination(destination.clone()))?;
+    if destination.exists() {
+        return Err(DownloadError::DestinationExists(destination));
+    }
+    fs::create_dir_all(parent)?;
+
+    let partial = partial_path(&destination);
+    let existing_bytes = fs::metadata(&partial).map_or_else(
+        |error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                Ok(0)
+            } else {
+                Err(DownloadError::Io(error))
+            }
+        },
+        |metadata| Ok(metadata.len()),
+    )?;
+    let resumed = existing_bytes > 0;
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("ForgeServe/0.1")
+        .build()?;
+    let request = client.get(url);
+    let response = if resumed {
+        request.header(reqwest::header::RANGE, format!("bytes={existing_bytes}-"))
+    } else {
+        request
+    }
+    .send()?;
+    if resumed && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return if response.status().is_success() {
+            Err(DownloadError::ResumeNotSupported)
+        } else {
+            Err(DownloadError::UnexpectedStatus(response.status()))
+        };
+    }
+    if !resumed && !response.status().is_success() {
+        return Err(DownloadError::UnexpectedStatus(response.status()));
+    }
+
+    let mut output = OpenOptions::new()
+        .create(true)
+        .append(resumed)
+        .write(true)
+        .open(&partial)?;
+    let mut response = response;
+    let transferred = response.copy_to(&mut output)?;
+    output.flush()?;
+    output.sync_all()?;
+    fs::rename(&partial, &destination)?;
+    Ok(DownloadResult {
+        destination,
+        bytes: existing_bytes + transferred,
+        resumed,
+    })
+}
+
+fn partial_path(destination: &Path) -> PathBuf {
+    let extension = destination
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map_or_else(
+            || "partial".to_owned(),
+            |extension| format!("{extension}.partial"),
+        );
+    destination.with_extension(extension)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        io::{Read, Write},
+        net::TcpListener,
+        path::PathBuf,
+        thread,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use super::download_model;
+
+    fn workspace() -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "forgeserve-transfer-test-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).expect("test workspace");
+        directory
+    }
+
+    fn server(status: &str, body: &'static [u8], expect_range: Option<&'static str>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let status = status.to_owned();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("request");
+            let mut request = [0_u8; 1024];
+            let size = stream.read(&mut request).expect("read request");
+            let request = String::from_utf8_lossy(&request[..size]);
+            if let Some(range) = expect_range {
+                assert!(
+                    request
+                        .to_ascii_lowercase()
+                        .contains(&range.to_ascii_lowercase()),
+                    "missing expected range: {request}"
+                );
+            }
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .expect("response headers");
+            stream.write_all(body).expect("response body");
+        });
+        format!("http://{address}/model.gguf")
+    }
+
+    #[test]
+    fn saves_a_new_transfer_atomically() {
+        let directory = workspace();
+        let destination = directory.join("fixture.gguf");
+        let url = server("200 OK", b"complete", None);
+        let result = download_model(&url, &destination).expect("download");
+
+        assert_eq!(fs::read(&destination).expect("completed file"), b"complete");
+        assert_eq!(result.bytes, 8);
+        assert!(!result.resumed);
+        assert!(!directory.join("fixture.gguf.partial").exists());
+        fs::remove_dir_all(directory).expect("remove workspace");
+    }
+
+    #[test]
+    fn resumes_an_existing_partial_transfer() {
+        let directory = workspace();
+        let destination = directory.join("fixture.gguf");
+        fs::write(directory.join("fixture.gguf.partial"), b"part").expect("partial fixture");
+        let url = server("206 Partial Content", b"ial", Some("Range: bytes=4-"));
+        let result = download_model(&url, &destination).expect("resume");
+
+        assert_eq!(fs::read(&destination).expect("completed file"), b"partial");
+        assert_eq!(result.bytes, 7);
+        assert!(result.resumed);
+        fs::remove_dir_all(directory).expect("remove workspace");
+    }
+}
