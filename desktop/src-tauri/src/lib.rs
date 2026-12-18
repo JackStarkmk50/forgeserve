@@ -1,4 +1,4 @@
-use forgeserve_core::ModelRecord;
+use forgeserve_core::{LlamaCppAdapter, ModelRecord};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -13,6 +13,13 @@ struct DesktopModel {
     id: String,
     display_name: String,
     bytes: u64,
+}
+
+#[derive(Serialize)]
+struct EngineInspection {
+    binary: String,
+    version: String,
+    launch_ready: bool,
 }
 
 fn desktop_model(model: &ModelRecord) -> DesktopModel {
@@ -43,11 +50,25 @@ fn import_model(path: String) -> Result<DesktopModel, String> {
     Ok(desktop_model(model))
 }
 
+#[tauri::command]
+fn inspect_engine(path: String) -> Result<EngineInspection, String> {
+    let installation = LlamaCppAdapter::inspect(path).map_err(|error| error.to_string())?;
+    Ok(EngineInspection {
+        binary: installation.binary.display().to_string(),
+        version: installation.version,
+        launch_ready: installation.capabilities.supports_launch(),
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![status, import_model])
+        .invoke_handler(tauri::generate_handler![
+            status,
+            import_model,
+            inspect_engine
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

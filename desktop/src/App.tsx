@@ -25,6 +25,12 @@ type DesktopModel = {
   bytes: number;
 };
 
+type EngineInspection = {
+  binary: string;
+  version: string;
+  launch_ready: boolean;
+};
+
 function formatBytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
@@ -35,6 +41,9 @@ function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [modelPath, setModelPath] = useState("");
   const [isImporting, setIsImporting] = useState(false);
+  const [enginePath, setEnginePath] = useState("");
+  const [engine, setEngine] = useState<EngineInspection | null>(null);
+  const [isCheckingEngine, setIsCheckingEngine] = useState(false);
 
   async function refreshStatus() {
     setIsLoading(true);
@@ -66,6 +75,22 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not import this model.");
     } finally {
       setIsImporting(false);
+    }
+  }
+
+  async function inspectEngine() {
+    if (!enginePath.trim()) {
+      return;
+    }
+    setIsCheckingEngine(true);
+    setError("");
+    try {
+      setEngine(await invoke<EngineInspection>("inspect_engine", { path: enginePath.trim() }));
+    } catch (cause) {
+      setEngine(null);
+      setError(cause instanceof Error ? cause.message : "Could not inspect this engine.");
+    } finally {
+      setIsCheckingEngine(false);
     }
   }
 
@@ -119,6 +144,51 @@ function App() {
                     </VStack>
                   </Card>
                 </HStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
+                  <Heading level={2}>Check a local engine</Heading>
+                  <Text as="p" color="secondary">
+                    Verify a llama.cpp server executable before using it. ForgeServe only reads its version and supported launch flags.
+                  </Text>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void inspectEngine();
+                    }}
+                  >
+                    <FormLayout>
+                      <TextInput
+                        label="llama.cpp server path"
+                        value={enginePath}
+                        onChange={setEnginePath}
+                        placeholder="C:\\Tools\\llama-server.exe"
+                        width="100%"
+                        isDisabled={isCheckingEngine}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                      <HStack gap={2}>
+                        <Button
+                          label="Check engine"
+                          variant="secondary"
+                          type="submit"
+                          isLoading={isCheckingEngine}
+                          isDisabled={!enginePath.trim()}
+                        />
+                      </HStack>
+                    </FormLayout>
+                  </form>
+                  {engine ? (
+                    <HStack gap={2} wrap="wrap" vAlign="center">
+                      <Badge label={engine.launch_ready ? "Ready to launch" : "Incomplete"} variant={engine.launch_ready ? "success" : "warning"} />
+                      <Text as="p" color="secondary">
+                        {engine.version}
+                      </Text>
+                    </HStack>
+                  ) : null}
+                </VStack>
               </Section>
 
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>

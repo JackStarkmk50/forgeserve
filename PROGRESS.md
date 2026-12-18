@@ -202,3 +202,13 @@ Completed and verified:
 Deferred:
 
 - Native file-picker integration. The typed path keeps the operation explicit while avoiding a new desktop dependency in this slice.
+
+## Milestone 14 — desktop engine inspection
+
+**Status: complete for llama.cpp inspection**
+
+Completed and verified:
+
+- Added a desktop llama.cpp server path check backed by the core engine adapter.
+- Shows the reported version and whether the binary advertises all required launch flags.
+- Inspection runs only `--version` and `--help`; it does not install, start, or modify the selected engine.
