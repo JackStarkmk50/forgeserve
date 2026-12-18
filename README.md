@@ -33,6 +33,8 @@ For numbered GGUF shards, discovery groups the complete shard set and reports it
 
 The desktop application can run the same local benchmark as the CLI against an explicitly selected, already registered model and checked engine. It uses one warm-up request followed by the chosen number of measured requests, keeps the engine loopback-only, and does not download or publish anything.
 
+Pull requests and updates to `master` verify Rust formatting, linting, tests, and the production desktop frontend on Windows and Linux. Version tags create draft desktop releases for Windows, Linux, and macOS (Apple Silicon and Intel); publishing remains a deliberate review step.
+
 Engine inspection runs only the selected executable's version and help commands. Engine installation runs only when the user supplies a supported engine, direct binary URL, SHA-256, and new destination. It stages the binary, verifies its digest, checks the engine's required launch flags, and atomically installs it without overwriting an existing executable. Archive extraction and automatic engine updates are not implemented yet.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.

@@ -429,3 +429,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Moved the benchmark lifecycle into a shared crate so desktop and CLI use identical engine startup, warm-up, measured request, shutdown, and report behavior.
 - Added responsive desktop controls for measured runs and per-run results. Benchmarking remains an explicit local action and is disabled while the local service is running.
+
+## Cross-platform desktop automation — 2026-12-19
+
+- CI now verifies the production frontend build and Astryx component checks alongside Rust formatting, linting, and tests on Windows and Linux.
+- Draft release automation now includes Windows, Linux, and native Apple Silicon and Intel macOS bundles. Hosted execution remains pending a pull request or version tag.

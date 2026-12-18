@@ -14,7 +14,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            args: ''
+          - os: ubuntu-22.04
+            args: ''
           - os: macos-latest
+            args: --target aarch64-apple-darwin
+          - os: macos-latest
+            args: --target x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +30,11 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ startsWith(matrix.args, '--target') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Install Linux desktop dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
       - run: npm ci
         working-directory: desktop
       - uses: tauri-apps/tauri-action@v1
@@ -35,3 +46,4 @@ jobs:
           releaseName: ForgeServe ${{ github.ref_name }}
           releaseDraft: true
           prerelease: false
+          args: ${{ matrix.args }}
