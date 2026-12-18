@@ -75,8 +75,13 @@ fn print_help() {
 }
 
 fn doctor() -> ExitCode {
+    let logical_cpus = std::thread::available_parallelism().map_or_else(
+        |_| "unavailable".to_owned(),
+        |count| count.get().to_string(),
+    );
     println!("ForgeServe doctor");
     println!("  core: available");
+    println!("  logical CPUs: {logical_cpus}");
     println!("  model download: not implemented");
     println!("  inference engine: not installed");
     println!("  API gateway: not started");
