@@ -95,6 +95,19 @@ fn import_model(path: String) -> Result<DesktopModel, String> {
 }
 
 #[tauri::command]
+async fn download_and_import_model(url: String, path: String) -> Result<DesktopModel, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        forgeserve_core::download_model(&url, &path).map_err(|error| error.to_string())?;
+        let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
+            .map_err(|error| error.to_string())?;
+        let model = registry.import(path).map_err(|error| error.to_string())?;
+        Ok(desktop_model(model))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn inspect_engine(engine: String, path: String) -> Result<EngineInspection, String> {
     match engine.as_str() {
         "llama.cpp" => {
@@ -269,6 +282,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             status,
             import_model,
+            download_and_import_model,
             inspect_engine,
             start_service,
             stop_service

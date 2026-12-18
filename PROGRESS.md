@@ -281,3 +281,10 @@ Unverified: a managed RustingStrata launch and gateway completion require a sepa
 - Verified workspace formatting, tests, strict linting, desktop production build, and Astryx source/build checks.
 
 The RustingStrata desktop launch path remains pending a compatible model fixture; the existing Qwen2.5 development fixture is not offered as compatible.
+
+## Explicit desktop model transfers — 2026-12-18
+
+- Added a desktop action that downloads only the URL and destination path the user supplies, then imports the completed GGUF into the local registry.
+- Transfers retain the existing resumable partial-file behavior and run outside the desktop command thread.
+- No model discovery, recommendation, or automatic download was added.
+- Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.

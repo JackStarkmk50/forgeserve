@@ -48,6 +48,9 @@ function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [modelPath, setModelPath] = useState("");
   const [isImporting, setIsImporting] = useState(false);
+  const [modelUrl, setModelUrl] = useState("");
+  const [downloadPath, setDownloadPath] = useState("");
+  const [isDownloading, setIsDownloading] = useState(false);
   const [enginePath, setEnginePath] = useState("");
   const [selectedEngine, setSelectedEngine] = useState("llama.cpp");
   const [engine, setEngine] = useState<EngineInspection | null>(null);
@@ -89,6 +92,27 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not import this model.");
     } finally {
       setIsImporting(false);
+    }
+  }
+
+  async function downloadModel() {
+    if (!modelUrl.trim() || !downloadPath.trim()) {
+      return;
+    }
+    setIsDownloading(true);
+    setError("");
+    try {
+      await invoke<DesktopModel>("download_and_import_model", {
+        url: modelUrl.trim(),
+        path: downloadPath.trim(),
+      });
+      setModelUrl("");
+      setDownloadPath("");
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not download this model.");
+    } finally {
+      setIsDownloading(false);
     }
   }
 
@@ -285,6 +309,53 @@ function App() {
                           type="submit"
                           isLoading={isImporting}
                           isDisabled={!modelPath.trim()}
+                        />
+                      </HStack>
+                    </FormLayout>
+                  </form>
+                </VStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
+                  <Heading level={2}>Download a chosen model</Heading>
+                  <Text as="p" color="secondary">
+                    Paste a direct GGUF URL and choose where to save it. The transfer begins only when you confirm below and can resume from a partial file.
+                  </Text>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void downloadModel();
+                    }}
+                  >
+                    <FormLayout>
+                      <TextInput
+                        label="Direct model URL"
+                        value={modelUrl}
+                        onChange={setModelUrl}
+                        placeholder="https://example.com/model.gguf"
+                        width="100%"
+                        isDisabled={isDownloading}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                      <TextInput
+                        label="Save GGUF to"
+                        value={downloadPath}
+                        onChange={setDownloadPath}
+                        placeholder="C:\\Models\\chosen-model.gguf"
+                        width="100%"
+                        isDisabled={isDownloading}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                      <HStack gap={2}>
+                        <Button
+                          label="Download and import"
+                          variant="secondary"
+                          type="submit"
+                          isLoading={isDownloading}
+                          isDisabled={!modelUrl.trim() || !downloadPath.trim()}
                         />
                       </HStack>
                     </FormLayout>
