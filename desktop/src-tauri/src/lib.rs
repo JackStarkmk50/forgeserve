@@ -1,9 +1,37 @@
-use forgeserve_core::{LlamaCppAdapter, ModelRecord};
+use std::{
+    net::{IpAddr, Ipv4Addr},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use forgeserve_core::{LlamaCppAdapter, LlamaLaunchPlan, ModelRecord, ModelRegistry};
+use forgeserve_service::{GatewayConfig, generate_api_key, serve_until};
 use serde::Serialize;
+use tokio::sync::oneshot;
+
+const GATEWAY_ADDRESS: &str = "127.0.0.1:9931";
+const ENGINE_PORT: u16 = 9932;
+
+#[derive(Default)]
+struct DesktopState {
+    service: Mutex<Option<RunningService>>,
+}
+
+struct RunningService {
+    endpoint: String,
+    running: Arc<AtomicBool>,
+    shutdown: oneshot::Sender<()>,
+    join: thread::JoinHandle<()>,
+}
 
 #[derive(Serialize)]
 struct DesktopStatus {
-    server: &'static str,
+    server: String,
+    endpoint: Option<String>,
     installed_models: usize,
     models: Vec<DesktopModel>,
 }
@@ -22,6 +50,12 @@ struct EngineInspection {
     launch_ready: bool,
 }
 
+#[derive(Serialize)]
+struct ServiceStart {
+    endpoint: String,
+    api_key: String,
+}
+
 fn desktop_model(model: &ModelRecord) -> DesktopModel {
     DesktopModel {
         id: model.id.clone(),
@@ -31,11 +65,13 @@ fn desktop_model(model: &ModelRecord) -> DesktopModel {
 }
 
 #[tauri::command]
-fn status() -> Result<DesktopStatus, String> {
-    let registry = forgeserve_core::ModelRegistry::open(forgeserve_core::default_registry_path())
+fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String> {
+    let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
         .map_err(|error| error.to_string())?;
+    let (server, endpoint) = current_service(&state)?;
     Ok(DesktopStatus {
-        server: "stopped",
+        server,
+        endpoint,
         installed_models: registry.models().len(),
         models: registry.models().iter().map(desktop_model).collect(),
     })
@@ -43,9 +79,8 @@ fn status() -> Result<DesktopStatus, String> {
 
 #[tauri::command]
 fn import_model(path: String) -> Result<DesktopModel, String> {
-    let mut registry =
-        forgeserve_core::ModelRegistry::open(forgeserve_core::default_registry_path())
-            .map_err(|error| error.to_string())?;
+    let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
+        .map_err(|error| error.to_string())?;
     let model = registry.import(path).map_err(|error| error.to_string())?;
     Ok(desktop_model(model))
 }
@@ -60,14 +95,132 @@ fn inspect_engine(path: String) -> Result<EngineInspection, String> {
     })
 }
 
+#[tauri::command]
+fn start_service(
+    state: tauri::State<'_, DesktopState>,
+    model_id: String,
+    engine_path: String,
+) -> Result<ServiceStart, String> {
+    {
+        let mut service = state
+            .service
+            .lock()
+            .map_err(|_| "service state is unavailable")?;
+        if service
+            .as_ref()
+            .is_some_and(|service| service.running.load(Ordering::SeqCst))
+        {
+            return Err("the local service is already running".to_owned());
+        }
+        service.take();
+    }
+
+    let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
+        .map_err(|error| error.to_string())?;
+    let model = registry
+        .models()
+        .iter()
+        .find(|model| model.id == model_id)
+        .cloned()
+        .ok_or_else(|| "select a registered model before starting the service".to_owned())?;
+    let installation = LlamaCppAdapter::inspect(&engine_path).map_err(|error| error.to_string())?;
+    let gateway_key = generate_api_key().map_err(|error| error.to_string())?;
+    let engine_key = generate_api_key().map_err(|error| error.to_string())?;
+    let engine_plan = LlamaLaunchPlan {
+        binary: installation.binary,
+        model: model.primary_path.clone(),
+        host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: ENGINE_PORT,
+        api_key: engine_key.clone(),
+    };
+    let engine = LlamaCppAdapter::start(&engine_plan).map_err(|error| error.to_string())?;
+    engine
+        .wait_until_ready(Duration::from_secs(60))
+        .map_err(|error| error.to_string())?;
+    let config = GatewayConfig::new(&gateway_key, 1_048_576)
+        .and_then(|config| config.with_backend(&format!("http://127.0.0.1:{ENGINE_PORT}")))
+        .and_then(|config| config.with_backend_api_key(engine_key))
+        .map_err(|error| error.to_string())?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .map_err(|error| error.to_string())?;
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind(GATEWAY_ADDRESS))
+        .map_err(|error| error.to_string())?;
+    let (shutdown, receiver) = oneshot::channel();
+    let running = Arc::new(AtomicBool::new(true));
+    let running_in_thread = Arc::clone(&running);
+    let endpoint = format!("http://{GATEWAY_ADDRESS}");
+    let join = thread::spawn(move || {
+        let _engine = engine;
+        let _ = runtime.block_on(serve_until(listener, config, vec![model], async move {
+            let _ = receiver.await;
+        }));
+        running_in_thread.store(false, Ordering::SeqCst);
+    });
+    let mut service = state
+        .service
+        .lock()
+        .map_err(|_| "service state is unavailable")?;
+    *service = Some(RunningService {
+        endpoint: endpoint.clone(),
+        running,
+        shutdown,
+        join,
+    });
+    Ok(ServiceStart {
+        endpoint,
+        api_key: gateway_key,
+    })
+}
+
+#[tauri::command]
+fn stop_service(state: tauri::State<'_, DesktopState>) -> Result<(), String> {
+    let service = state
+        .service
+        .lock()
+        .map_err(|_| "service state is unavailable")?
+        .take();
+    let Some(service) = service else {
+        return Err("the local service is not running".to_owned());
+    };
+    service.running.store(false, Ordering::SeqCst);
+    let _ = service.shutdown.send(());
+    service
+        .join
+        .join()
+        .map_err(|_| "the local service stopped unexpectedly".to_owned())?;
+    Ok(())
+}
+
+fn current_service(state: &DesktopState) -> Result<(String, Option<String>), String> {
+    let mut service = state
+        .service
+        .lock()
+        .map_err(|_| "service state is unavailable")?;
+    let Some(running) = service.as_ref() else {
+        return Ok(("stopped".to_owned(), None));
+    };
+    if !running.running.load(Ordering::SeqCst) {
+        service.take();
+        return Ok(("stopped".to_owned(), None));
+    }
+    Ok(("running".to_owned(), Some(running.endpoint.clone())))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(DesktopState::default())
         .invoke_handler(tauri::generate_handler![
             status,
             import_model,
-            inspect_engine
+            inspect_engine,
+            start_service,
+            stop_service
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

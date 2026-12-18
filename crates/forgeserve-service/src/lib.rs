@@ -1,6 +1,6 @@
 //! Authenticated HTTP gateway primitives for `ForgeServe`.
 
-use std::{fmt, net::SocketAddr, sync::Arc};
+use std::{fmt, future::Future, net::SocketAddr, sync::Arc};
 
 use axum::{
     Json, Router,
@@ -204,6 +204,25 @@ pub async fn serve(
     models: Vec<ModelRecord>,
 ) -> Result<(), std::io::Error> {
     axum::serve(listener, router(config, models)).await
+}
+
+/// Serves the gateway until the supplied shutdown future completes.
+///
+/// # Errors
+///
+/// Returns an error when the HTTP server cannot continue accepting requests.
+pub async fn serve_until<F>(
+    listener: tokio::net::TcpListener,
+    config: GatewayConfig,
+    models: Vec<ModelRecord>,
+    shutdown: F,
+) -> Result<(), std::io::Error>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    axum::serve(listener, router(config, models))
+        .with_graceful_shutdown(shutdown)
+        .await
 }
 
 /// Parses a listener address and rejects unspecified network exposure by default.

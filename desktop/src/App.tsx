@@ -14,7 +14,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 
 type DesktopStatus = {
-  server: "stopped";
+  server: "stopped" | "running";
+  endpoint: string | null;
   installed_models: number;
   models: DesktopModel[];
 };
@@ -31,6 +32,11 @@ type EngineInspection = {
   launch_ready: boolean;
 };
 
+type ServiceStart = {
+  endpoint: string;
+  api_key: string;
+};
+
 function formatBytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
@@ -44,12 +50,18 @@ function App() {
   const [enginePath, setEnginePath] = useState("");
   const [engine, setEngine] = useState<EngineInspection | null>(null);
   const [isCheckingEngine, setIsCheckingEngine] = useState(false);
+  const [selectedModelId, setSelectedModelId] = useState("");
+  const [serviceKey, setServiceKey] = useState("");
+  const [isStartingService, setIsStartingService] = useState(false);
+  const [isStoppingService, setIsStoppingService] = useState(false);
 
   async function refreshStatus() {
     setIsLoading(true);
     setError("");
     try {
-      setStatus(await invoke<DesktopStatus>("status"));
+      const nextStatus = await invoke<DesktopStatus>("status");
+      setStatus(nextStatus);
+      setSelectedModelId((current) => current || nextStatus.models[0]?.id || "");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not read local ForgeServe state.");
     } finally {
@@ -94,6 +106,40 @@ function App() {
     }
   }
 
+  async function startService() {
+    if (!selectedModelId.trim() || !enginePath.trim()) {
+      return;
+    }
+    setIsStartingService(true);
+    setError("");
+    try {
+      const service = await invoke<ServiceStart>("start_service", {
+        modelId: selectedModelId.trim(),
+        enginePath: enginePath.trim(),
+      });
+      setServiceKey(service.api_key);
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start the local service.");
+    } finally {
+      setIsStartingService(false);
+    }
+  }
+
+  async function stopService() {
+    setIsStoppingService(true);
+    setError("");
+    try {
+      await invoke("stop_service");
+      setServiceKey("");
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not stop the local service.");
+    } finally {
+      setIsStoppingService(false);
+    }
+  }
+
   return (
     <AppShell height="auto" variant="surface">
       <Layout
@@ -123,11 +169,11 @@ function App() {
                         Local API
                       </Text>
                       <HStack gap={2} vAlign="center">
-                        <Heading level={2}>Stopped</Heading>
-                        <Badge label="Offline" variant="neutral" />
+                        <Heading level={2}>{status?.server === "running" ? "Running" : "Stopped"}</Heading>
+                        <Badge label={status?.server === "running" ? "Loopback" : "Offline"} variant={status?.server === "running" ? "success" : "neutral"} />
                       </HStack>
                       <Text as="p" color="secondary">
-                        The desktop service is not running. Local-only service controls are being connected next.
+                        {status?.endpoint ?? "The desktop service is not running."}
                       </Text>
                     </VStack>
                   </Card>
@@ -162,7 +208,10 @@ function App() {
                       <TextInput
                         label="llama.cpp server path"
                         value={enginePath}
-                        onChange={setEnginePath}
+                        onChange={(value) => {
+                          setEnginePath(value);
+                          setEngine(null);
+                        }}
                         placeholder="C:\\Tools\\llama-server.exe"
                         width="100%"
                         isDisabled={isCheckingEngine}
@@ -252,6 +301,42 @@ function App() {
                       No models are registered yet. Import a GGUF file you already have to make it available here.
                     </Text>
                   )}
+                </VStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
+                  <Heading level={2}>Run locally</Heading>
+                  <Text as="p" color="secondary">
+                    Start the selected registered model through the checked llama.cpp engine. The endpoint binds only to this computer.
+                  </Text>
+                  <FormLayout>
+                    <TextInput
+                      label="Registered model ID"
+                      value={selectedModelId}
+                      onChange={setSelectedModelId}
+                      width="100%"
+                      isDisabled={status?.server === "running" || isStartingService}
+                    />
+                    <HStack gap={2} wrap="wrap">
+                      {status?.server === "running" ? (
+                        <Button label="Stop service" variant="secondary" onClick={stopService} isLoading={isStoppingService} />
+                      ) : (
+                        <Button
+                          label="Start local service"
+                          variant="primary"
+                          onClick={startService}
+                          isLoading={isStartingService}
+                          isDisabled={!selectedModelId.trim() || !engine?.launch_ready}
+                        />
+                      )}
+                    </HStack>
+                  </FormLayout>
+                  {serviceKey ? (
+                    <Text as="p" color="secondary">
+                      API key for this session: {serviceKey}
+                    </Text>
+                  ) : null}
                 </VStack>
               </Section>
 

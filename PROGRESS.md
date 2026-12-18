@@ -212,3 +212,18 @@ Completed and verified:
 - Added a desktop llama.cpp server path check backed by the core engine adapter.
 - Shows the reported version and whether the binary advertises all required launch flags.
 - Inspection runs only `--version` and `--help`; it does not install, start, or modify the selected engine.
+
+## Milestone 15 — desktop local service control
+
+**Status: implementation complete; desktop interaction smoke pending**
+
+Completed and verified:
+
+- Added a graceful gateway shutdown primitive shared by desktop hosts.
+- Added desktop-managed llama.cpp start and stop commands for a selected registered model and inspected executable.
+- The desktop service uses loopback gateway port `9931` and private engine port `9932`, with separate generated gateway and engine credentials.
+- The UI exposes active start/stop controls only after engine inspection, shows the endpoint state, and displays the generated gateway key only for that session.
+
+Unverified:
+
+- The desktop controls have passed build, lint, and test checks but have not yet been operated through a live Tauri window. The equivalent managed CLI route has a recorded real-engine smoke test.

@@ -724,11 +724,13 @@ name = "desktop"
 version = "0.1.0"
 dependencies = [
  "forgeserve-core",
+ "forgeserve-service",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "tokio",
 ]
 
 [[package]]
