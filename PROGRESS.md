@@ -265,3 +265,11 @@ Unverified:
 - RustingStrata rejected the model as `unsupported architecture 'qwen2'` and exited. The pairing is recorded as unsupported rather than exposed as a working engine option.
 
 Next requirement for this engine: explicitly provision a small Qwen3/Qwen4-family GGUF fixture, then implement and verify the ForgeServe adapter against the observed 1.8.6 flags.
+
+## RustingStrata adapter foundation — 2026-12-18
+
+- Added a managed-engine adapter that uses only `serve --model`, `--addr`, `--api-key`, and `--no-webui`; it never invokes the engine without a model path or requests a web UI.
+- Added explicit CLI selection and inspection for `rusting-strata` alongside `llama.cpp`.
+- Verified `engine inspect rusting-strata engines/rustingstrata.exe` against the installed 1.8.6 binary and passed workspace formatting, tests, and strict linting.
+
+Unverified: a managed RustingStrata launch and gateway completion require a separately authorized Qwen3/Qwen4-compatible GGUF fixture. The installed Qwen2.5 fixture remains unsupported by this engine.

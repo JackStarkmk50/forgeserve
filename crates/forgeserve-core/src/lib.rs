@@ -8,7 +8,8 @@ mod transfers;
 
 pub use engines::{
     LlamaCapabilities, LlamaCapability, LlamaCppAdapter, LlamaError, LlamaInstallation,
-    LlamaLaunchPlan, LlamaProcess,
+    LlamaLaunchPlan, LlamaProcess, RustingStrataAdapter, RustingStrataError,
+    RustingStrataLaunchPlan, RustingStrataProcess,
 };
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
 pub use transfers::{DownloadError, DownloadResult, download_model};

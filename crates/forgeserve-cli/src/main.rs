@@ -7,7 +7,8 @@ use std::{
 
 use forgeserve_core::{
     Compatibility, Engine, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess,
-    ModelRecord, ModelRegistry, StatusSnapshot, default_registry_path, download_model,
+    ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
+    RustingStrataProcess, StatusSnapshot, default_registry_path, download_model,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
 
@@ -25,6 +26,9 @@ fn main() -> ExitCode {
         [command] if command == "doctor" => doctor(),
         [command] if command == "status" => status(),
         [group, command] if group == "engine" && command == "list" => engines(),
+        [group, command, engine, path] if group == "engine" && command == "inspect" => {
+            inspect_named_engine(engine, path)
+        }
         [group, command, path] if group == "engine" && command == "inspect" => inspect_engine(path),
         [group, command] if group == "key" && command == "generate" => generate_key(),
         [command, options @ ..] if command == "serve" => serve_command(options),
@@ -48,13 +52,13 @@ fn print_help() {
     println!("  doctor       Report the current offline development baseline");
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
-    println!("  engine inspect <path>  Check a local llama.cpp server executable");
+    println!("  engine inspect [engine] <path>  Check a local engine executable");
     println!("  key generate  Generate an API key");
     println!(
         "  serve --api-key <key> [--listen <ip:port>] [--backend <url> --backend-api-key <key>]"
     );
     println!(
-        "  serve --api-key <key> --engine llama.cpp --engine-binary <path> --model <id> [--engine-port <port>]"
+        "  serve --api-key <key> --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--engine-port <port>]"
     );
     println!("  model list   List locally registered models");
     println!("  model download <url> <path>  Download a selected file with HTTP range resume");
@@ -123,6 +127,28 @@ fn inspect_engine(path: &str) -> ExitCode {
         Err(error) => {
             eprintln!("Engine inspection failed: {error}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+fn inspect_named_engine(engine: &str, path: &str) -> ExitCode {
+    match engine {
+        "llama.cpp" => inspect_engine(path),
+        "rusting-strata" => match RustingStrataAdapter::inspect(path) {
+            Ok(version) => {
+                println!("binary: {path}");
+                println!("version: {version}");
+                println!("explicit serve flags: available");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Engine inspection failed: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        _ => {
+            eprintln!("Unknown engine: {engine}");
+            ExitCode::from(2)
         }
     }
 }
@@ -252,8 +278,10 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
         || (options.backend_api_key.is_some() && !uses_external_backend)
         || (uses_external_backend && uses_managed_engine)
         || (uses_managed_engine
-            && (options.engine.as_deref() != Some("llama.cpp")
-                || options.engine_binary.is_none()
+            && (!matches!(
+                options.engine.as_deref(),
+                Some("llama.cpp" | "rusting-strata")
+            ) || options.engine_binary.is_none()
                 || options.model_id.is_none()))
     {
         return None;
@@ -305,7 +333,7 @@ fn start_gateway(options: &ServeOptions) -> ExitCode {
 fn configure_gateway(
     options: &ServeOptions,
     models: &[ModelRecord],
-) -> Result<(GatewayConfig, Option<LlamaProcess>), String> {
+) -> Result<(GatewayConfig, Option<ManagedEngine>), String> {
     let api_key = options.api_key.as_deref().expect("validated API key");
     let config = GatewayConfig::new(api_key, 1_048_576).map_err(|error| error.to_string())?;
     if let Some(backend) = &options.backend {
@@ -321,24 +349,46 @@ fn configure_gateway(
     let Some(binary) = &options.engine_binary else {
         return Ok((config, None));
     };
-    LlamaCppAdapter::inspect(binary).map_err(|error| error.to_string())?;
     let model = models
         .iter()
         .find(|model| Some(&model.id) == options.model_id.as_ref())
         .ok_or_else(|| "selected model is not registered".to_owned())?;
     let engine_key = generate_api_key().map_err(|error| error.to_string())?;
     let port = options.engine_port.unwrap_or(9932);
-    let plan = LlamaLaunchPlan {
-        binary: binary.clone(),
-        model: model.primary_path.clone(),
-        host: IpAddr::V4(Ipv4Addr::LOCALHOST),
-        port,
-        api_key: engine_key.clone(),
+    let host = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let engine = match options.engine.as_deref() {
+        Some("llama.cpp") => {
+            LlamaCppAdapter::inspect(binary).map_err(|error| error.to_string())?;
+            let plan = LlamaLaunchPlan {
+                binary: binary.clone(),
+                model: model.primary_path.clone(),
+                host,
+                port,
+                api_key: engine_key.clone(),
+            };
+            let process = LlamaCppAdapter::start(&plan).map_err(|error| error.to_string())?;
+            process
+                .wait_until_ready(Duration::from_secs(60))
+                .map_err(|error| error.to_string())?;
+            ManagedEngine::LlamaCpp(process)
+        }
+        Some("rusting-strata") => {
+            RustingStrataAdapter::inspect(binary).map_err(|error| error.to_string())?;
+            let plan = RustingStrataLaunchPlan {
+                binary: binary.clone(),
+                model: model.primary_path.clone(),
+                host,
+                port,
+                api_key: engine_key.clone(),
+            };
+            let process = RustingStrataAdapter::start(&plan).map_err(|error| error.to_string())?;
+            process
+                .wait_until_ready(Duration::from_secs(60))
+                .map_err(|error| error.to_string())?;
+            ManagedEngine::RustingStrata(process)
+        }
+        _ => return Err("selected engine is not supported".to_owned()),
     };
-    let engine = LlamaCppAdapter::start(&plan).map_err(|error| error.to_string())?;
-    if let Err(error) = engine.wait_until_ready(Duration::from_secs(60)) {
-        return Err(error.to_string());
-    }
     let config = config
         .with_backend(&format!("http://127.0.0.1:{port}"))
         .and_then(|config| config.with_backend_api_key(engine_key))
@@ -350,7 +400,7 @@ async fn run_gateway(
     address: SocketAddr,
     config: GatewayConfig,
     models: Vec<forgeserve_core::ModelRecord>,
-    engine: Option<LlamaProcess>,
+    engine: Option<ManagedEngine>,
 ) -> ExitCode {
     let listener = match tokio::net::TcpListener::bind(address).await {
         Ok(listener) => listener,
@@ -360,7 +410,10 @@ async fn run_gateway(
         }
     };
     println!("Gateway listening at http://{address}");
-    let _engine = engine;
+    let _engine_address = engine.as_ref().map(|engine| match engine {
+        ManagedEngine::LlamaCpp(process) => process.address(),
+        ManagedEngine::RustingStrata(process) => process.address(),
+    });
     match serve(listener, config, models).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -368,6 +421,11 @@ async fn run_gateway(
             ExitCode::FAILURE
         }
     }
+}
+
+enum ManagedEngine {
+    LlamaCpp(LlamaProcess),
+    RustingStrata(RustingStrataProcess),
 }
 
 #[cfg(test)]
@@ -387,6 +445,22 @@ mod tests {
             "llama.cpp",
             "--engine-binary",
             "C:/tools/llama-server.exe",
+            "--model",
+            "local-example",
+        ]));
+
+        assert!(options.is_some());
+    }
+
+    #[test]
+    fn accepts_complete_managed_rusting_strata_configuration() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--engine",
+            "rusting-strata",
+            "--engine-binary",
+            "C:/tools/rustingstrata.exe",
             "--model",
             "local-example",
         ]));
