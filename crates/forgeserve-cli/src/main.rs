@@ -67,7 +67,7 @@ fn print_help() {
     println!("  engine inspect [engine] <path>  Check a local engine executable");
     println!("  key generate  Generate an API key");
     println!(
-        "  serve --api-key <key> [--listen <ip:port>] [--backend <url> --backend-api-key <key>]"
+        "  serve --api-key <key> [--listen <ip:port>] [--max-concurrent <count>] [--timeout-seconds <seconds>] [--backend <url> --backend-api-key <key>]"
     );
     println!(
         "  serve --api-key <key> --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--engine-port <port>]"
@@ -351,6 +351,8 @@ struct ServeOptions {
     engine_binary: Option<PathBuf>,
     model_id: Option<String>,
     engine_port: Option<u16>,
+    max_concurrent_requests: Option<usize>,
+    request_timeout_seconds: Option<u64>,
 }
 
 fn serve_command(arguments: &[String]) -> ExitCode {
@@ -379,6 +381,12 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
             }
             [flag, value] if flag == "--model" => options.model_id = Some(value.clone()),
             [flag, value] if flag == "--engine-port" => options.engine_port = value.parse().ok(),
+            [flag, value] if flag == "--max-concurrent" => {
+                options.max_concurrent_requests = value.parse().ok();
+            }
+            [flag, value] if flag == "--timeout-seconds" => {
+                options.request_timeout_seconds = value.parse().ok();
+            }
             _ => return None,
         }
     }
@@ -388,6 +396,8 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
         || options.model_id.is_some()
         || options.engine_port.is_some();
     if options.api_key.is_none()
+        || matches!(options.max_concurrent_requests, Some(0))
+        || matches!(options.request_timeout_seconds, Some(0))
         || (options.backend_api_key.is_some() && !uses_external_backend)
         || (uses_external_backend && uses_managed_engine)
         || (uses_managed_engine
@@ -448,7 +458,17 @@ fn configure_gateway(
     models: &[ModelRecord],
 ) -> Result<(GatewayConfig, Option<ManagedEngine>), String> {
     let api_key = options.api_key.as_deref().expect("validated API key");
-    let config = GatewayConfig::new(api_key, 1_048_576).map_err(|error| error.to_string())?;
+    let mut config = GatewayConfig::new(api_key, 1_048_576).map_err(|error| error.to_string())?;
+    if let Some(limit) = options.max_concurrent_requests {
+        config = config
+            .with_max_concurrent_requests(limit)
+            .map_err(|error| error.to_string())?;
+    }
+    if let Some(seconds) = options.request_timeout_seconds {
+        config = config
+            .with_request_timeout(Duration::from_secs(seconds))
+            .map_err(|error| error.to_string())?;
+    }
     if let Some(backend) = &options.backend {
         let config = config
             .with_backend(backend)
@@ -599,6 +619,32 @@ mod tests {
             "C:/tools/llama-server.exe",
             "--model",
             "local-example",
+        ]));
+
+        assert!(options.is_none());
+    }
+
+    #[test]
+    fn accepts_gateway_capacity_overrides() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--max-concurrent",
+            "2",
+            "--timeout-seconds",
+            "300",
+        ]));
+
+        assert!(options.is_some());
+    }
+
+    #[test]
+    fn rejects_zero_gateway_capacity_overrides() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--max-concurrent",
+            "0",
         ]));
 
         assert!(options.is_none());

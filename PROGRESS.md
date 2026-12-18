@@ -360,3 +360,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - The action is disabled while the local service runs, and the Tauri command also rejects removal during service operation.
 - It removes only the registry record; the GGUF files remain on disk.
 - Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
+
+## Configurable gateway capacity — 2026-12-19
+
+- Added `serve --max-concurrent <count>` and `--timeout-seconds <seconds>` for explicit local gateway tuning.
+- Both options retain the existing safe defaults when omitted and reject zero values through the shared validated gateway configuration.

@@ -32,7 +32,7 @@ For numbered GGUF shards, discovery groups the complete shard set and reports it
 
 `engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
 
-`serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
+`serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.
 
 The CLI handles Ctrl+C through graceful gateway shutdown; managed engine processes remain owned for that lifetime and are released when the server returns.
 
