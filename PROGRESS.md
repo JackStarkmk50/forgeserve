@@ -41,3 +41,24 @@ Not implemented or verified:
 Next milestone:
 
 Implement a llama.cpp process adapter with explicit binary selection, version detection, safe launch configuration, readiness checks, graceful stop, and structured errors. Mark support only after the authenticated API smoke test passes.
+
+## Milestone 3 — llama.cpp adapter foundation
+
+**Status: implementation complete; runtime validation pending local engine and fixture**
+
+Completed and verified:
+
+- Added an adapter that inspects a user-selected llama.cpp executable with `--version` and `--help`.
+- Requires observed `--model`, `--host`, `--port`, and `--api-key` flags before it treats a binary as launch-capable.
+- Limits the launch command to the registered model, host, port, and API key; API keys are redacted from debug output.
+- Adds supervised child-process start, TCP readiness wait, exit inspection, and stop behavior.
+- Adds `forgeserve engine inspect <path>` for explicit local inspection.
+
+Unverified:
+
+- This workstation has no `llama-server` executable on its `PATH`, so no actual engine version, model load, listener, API request, or shutdown has been validated.
+- No engine binary or model was downloaded to remove that uncertainty.
+
+Next milestone:
+
+Build the local Axum API gateway and connect it to an installed, explicitly selected llama.cpp engine for authenticated readiness and chat-completion smoke tests.

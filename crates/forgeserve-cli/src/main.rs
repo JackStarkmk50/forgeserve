@@ -1,7 +1,8 @@
 use std::process::ExitCode;
 
 use forgeserve_core::{
-    Compatibility, Engine, ModelRegistry, StatusSnapshot, default_registry_path,
+    Compatibility, Engine, LlamaCapability, LlamaCppAdapter, ModelRegistry, StatusSnapshot,
+    default_registry_path,
 };
 
 fn main() -> ExitCode {
@@ -18,6 +19,7 @@ fn main() -> ExitCode {
         [command] if command == "doctor" => doctor(),
         [command] if command == "status" => status(),
         [group, command] if group == "engine" && command == "list" => engines(),
+        [group, command, path] if group == "engine" && command == "inspect" => inspect_engine(path),
         [group, command] if group == "model" && command == "list" => models(),
         [group, command, path] if group == "model" && command == "import" => import_model(path),
         [command, ..] => {
@@ -35,6 +37,7 @@ fn print_help() {
     println!("  doctor       Report the current offline development baseline");
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
+    println!("  engine inspect <path>  Check a local llama.cpp server executable");
     println!("  model list   List locally registered models");
     println!("  model import <path>  Validate and register an existing GGUF file");
 }
@@ -65,6 +68,39 @@ fn engines() -> ExitCode {
         println!("{}: {}", engine.id(), Compatibility::Untested.label());
     }
     ExitCode::SUCCESS
+}
+
+fn inspect_engine(path: &str) -> ExitCode {
+    match LlamaCppAdapter::inspect(path) {
+        Ok(installation) => {
+            println!("binary: {}", installation.binary.display());
+            println!("version: {}", installation.version);
+            println!(
+                "launch flags: {}",
+                if installation.capabilities.supports_launch() {
+                    "available"
+                } else {
+                    "incomplete"
+                }
+            );
+            for (label, capability) in [
+                ("model", LlamaCapability::Model),
+                ("host", LlamaCapability::Host),
+                ("port", LlamaCapability::Port),
+                ("api key", LlamaCapability::ApiKey),
+            ] {
+                println!(
+                    "  {label}: {}",
+                    installation.capabilities.supports(capability)
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Engine inspection failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn models() -> ExitCode {

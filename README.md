@@ -10,11 +10,14 @@ This repository currently contains the architecture foundation and an offline CL
 cargo run -p forgeserve-cli -- doctor
 cargo run -p forgeserve-cli -- status
 cargo run -p forgeserve-cli -- engine list
+cargo run -p forgeserve-cli -- engine inspect C:\\tools\\llama-server.exe
 cargo run -p forgeserve-cli -- model list
 cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 ```
 
 `forgeserve doctor` reports the current state and is safe to run without a network connection. `model import` validates and registers an existing GGUF file in the per-user registry without copying or downloading it. The planned model-download workflow will always require an explicit command or user action.
+
+`engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
 
 ## Workspace
 

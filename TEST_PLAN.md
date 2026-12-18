@@ -13,6 +13,8 @@ The first engine milestone must prove a small-model import or explicitly authori
 
 The local-import foundation is covered by unit tests for complete numbered shards and missing-shard rejection. It does not prove model loadability or inference.
 
+The llama.cpp adapter foundation is covered by launch-plan validation and API-key redaction tests. It does not prove compatibility with a real llama.cpp release until `engine inspect`, process readiness, and authenticated API tests run against an explicitly supplied binary and small GGUF fixture.
+
 ## Release acceptance
 
 Windows and Ubuntu packaging, clean installation, GUI launch, and headless CLI operation must be tested on their named platforms. A build on one platform is not evidence for another.

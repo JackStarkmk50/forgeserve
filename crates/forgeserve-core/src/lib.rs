@@ -2,8 +2,13 @@
 //!
 //! This crate deliberately does not launch engines or transfer model data.
 
+mod engines;
 mod models;
 
+pub use engines::{
+    LlamaCapabilities, LlamaCapability, LlamaCppAdapter, LlamaError, LlamaInstallation,
+    LlamaLaunchPlan, LlamaProcess,
+};
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
 
 /// The inference engines planned for integration.
