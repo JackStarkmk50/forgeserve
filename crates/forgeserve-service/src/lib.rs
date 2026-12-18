@@ -453,10 +453,15 @@ struct ApiError {
 #[cfg(test)]
 mod tests {
     use axum::{
+        Json, Router,
         body::Body,
+        extract::State,
         http::{Request, StatusCode},
+        routing::post,
     };
     use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use tokio::sync::mpsc;
     use tower::ServiceExt;
 
     use super::{GatewayConfig, GatewayError, router};
@@ -574,5 +579,93 @@ mod tests {
             config.with_request_timeout(std::time::Duration::ZERO),
             Err(GatewayError::InvalidRequestTimeout)
         ));
+    }
+
+    #[tokio::test]
+    async fn proxy_preserves_tool_call_payloads() {
+        let (payload_sender, mut payload_receiver) = mpsc::channel(1);
+        let backend = Router::new()
+            .route("/v1/chat/completions", post(tool_call_backend))
+            .with_state(payload_sender);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("backend listener");
+        let address = listener.local_addr().expect("backend address");
+        tokio::spawn(async move {
+            axum::serve(listener, backend)
+                .await
+                .expect("backend server");
+        });
+        let app = router(
+            GatewayConfig::new("test-key", 1024)
+                .expect("config")
+                .with_backend(&format!("http://{address}"))
+                .expect("backend"),
+            Vec::new(),
+        );
+        let request_payload = json!({
+            "model": "local-tool-model",
+            "messages": [{"role": "user", "content": "What is the weather?"}],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "weather",
+                    "description": "Read the weather.",
+                    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}
+                }
+            }]
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/chat/completions")
+                    .header("authorization", "Bearer test-key")
+                    .header("content-type", "application/json")
+                    .body(Body::from(request_payload.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(payload_receiver.recv().await, Some(request_payload));
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("response body")
+            .to_bytes();
+        let response_payload: Value = serde_json::from_slice(&body).expect("JSON response");
+        assert_eq!(
+            response_payload["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+            "weather"
+        );
+    }
+
+    async fn tool_call_backend(
+        State(payload_sender): State<mpsc::Sender<Value>>,
+        Json(payload): Json<Value>,
+    ) -> Json<Value> {
+        payload_sender
+            .send(payload)
+            .await
+            .expect("payload receiver");
+        Json(json!({
+            "id": "chatcmpl-tool",
+            "object": "chat.completion",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "tool_calls": [{
+                        "id": "call_weather",
+                        "type": "function",
+                        "function": {"name": "weather", "arguments": "{\\\"city\\\":\\\"Chennai\\\"}"}
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }]
+        }))
     }
 }

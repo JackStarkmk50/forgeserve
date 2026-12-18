@@ -392,3 +392,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added a desktop action for a user-selected direct engine executable URL, SHA-256, and new destination path.
 - The app delegates to the shared staged, checksum-verified installer and immediately inspects a successful installation before marking it launch-ready.
+
+## Tool-call proxy coverage — 2026-12-19
+
+- Added an end-to-end local backend test proving tool definitions reach the inference engine unchanged and tool-call responses return through the authenticated gateway intact.
+- ForgeServe remains a proxy only: it does not execute client-requested tools locally.
