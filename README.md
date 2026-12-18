@@ -26,6 +26,8 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 `model discover <repo>` accepts a Hugging Face `owner/name` identifier or repository URL and lists available GGUF files, sizes, and direct download URLs. It reads repository metadata only; a transfer still requires the separate explicit `model download` command or desktop confirmation.
 
+`hardware` reports the detected CPU, memory, and mounted-disk capacity before a large model transfer or engine launch. GPU, VRAM, and acceleration reporting are not implemented yet.
+
 `engine inspect` runs only the selected executable's `--version` and `--help` commands. It does not install, start, or update an engine.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. It rejects all-interface binding; LAN exposure is not implemented. Generated keys are printed once and are not stored.

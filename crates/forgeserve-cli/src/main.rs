@@ -8,8 +8,8 @@ use std::{
 use forgeserve_core::{
     Compatibility, Engine, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess,
     ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
-    RustingStrataProcess, StatusSnapshot, default_registry_path, discover_huggingface_repository,
-    download_model,
+    RustingStrataProcess, StatusSnapshot, default_registry_path, detect_hardware,
+    discover_huggingface_repository, download_model,
 };
 use forgeserve_service::{GatewayConfig, generate_api_key, local_address, serve};
 
@@ -25,6 +25,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         [command] if command == "doctor" => doctor(),
+        [command] if command == "hardware" => hardware(),
         [command] if command == "status" => status(),
         [group, command] if group == "engine" && command == "list" => engines(),
         [group, command, engine, path] if group == "engine" && command == "inspect" => {
@@ -55,6 +56,7 @@ fn print_help() {
     println!("Usage: forgeserve <command>\n");
     println!("Commands:");
     println!("  doctor       Report the current offline development baseline");
+    println!("  hardware     Report CPU, RAM, and local storage capacity");
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
     println!("  engine inspect [engine] <path>  Check a local engine executable");
@@ -73,17 +75,41 @@ fn print_help() {
 }
 
 fn doctor() -> ExitCode {
-    let logical_cpus = std::thread::available_parallelism().map_or_else(
-        |_| "unavailable".to_owned(),
-        |count| count.get().to_string(),
-    );
+    let hardware = detect_hardware();
     println!("ForgeServe doctor");
     println!("  core: available");
-    println!("  logical CPUs: {logical_cpus}");
+    println!("  logical CPUs: {}", hardware.logical_cpus);
     println!("  model download: explicit URL only");
     println!("  inference engine: not installed");
     println!("  API gateway: not started");
     println!("  model downloads: disabled by design");
+    ExitCode::SUCCESS
+}
+
+fn hardware() -> ExitCode {
+    let hardware = detect_hardware();
+    println!("architecture: {}", hardware.architecture);
+    println!(
+        "CPU: {}",
+        hardware.cpu_name.as_deref().unwrap_or("unavailable")
+    );
+    println!("logical CPUs: {}", hardware.logical_cpus);
+    println!(
+        "physical CPUs: {}",
+        hardware
+            .physical_cpus
+            .map_or_else(|| "unavailable".to_owned(), |count| count.to_string())
+    );
+    println!("total RAM: {} bytes", hardware.total_memory_bytes);
+    println!("available RAM: {} bytes", hardware.available_memory_bytes);
+    for disk in hardware.disks {
+        println!(
+            "storage: {}  {} free of {} bytes",
+            disk.mount_point.display(),
+            disk.available_bytes,
+            disk.total_bytes
+        );
+    }
     ExitCode::SUCCESS
 }
 

@@ -289,6 +289,13 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - No model discovery, recommendation, or automatic download was added.
 - Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
 
+## Hardware capacity baseline — 2026-12-18
+
+- Added a cross-platform hardware snapshot for CPU architecture and core count, total and available RAM, and mounted-disk available capacity.
+- Added `forgeserve hardware` and verified it against this workstation.
+- Hardware probes degrade to partial data instead of crashing when an OS facility is unavailable.
+- GPU, VRAM, acceleration support, and runtime engine telemetry remain unimplemented and are not inferred from this baseline.
+
 ## Hugging Face GGUF discovery — 2026-12-18
 
 - Added read-only discovery for a user-supplied public Hugging Face repository identifier or URL.

@@ -4,6 +4,7 @@
 
 mod catalog;
 mod engines;
+mod hardware;
 mod models;
 mod transfers;
 
@@ -15,6 +16,7 @@ pub use engines::{
     LlamaLaunchPlan, LlamaProcess, RustingStrataAdapter, RustingStrataError,
     RustingStrataLaunchPlan, RustingStrataProcess,
 };
+pub use hardware::{HardwareSnapshot, StorageVolume, detect_hardware};
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
 pub use transfers::{DownloadError, DownloadResult, download_model};
 
