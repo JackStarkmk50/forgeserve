@@ -296,6 +296,12 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Hardware probes degrade to partial data instead of crashing when an OS facility is unavailable.
 - GPU, VRAM, acceleration support, and runtime engine telemetry remain unimplemented and are not inferred from this baseline.
 
+## Desktop capacity visibility — 2026-12-18
+
+- Added measured available RAM, total RAM, and largest mounted free-storage capacity to the desktop dashboard.
+- The dashboard reads the shared hardware snapshot on refresh and does not fabricate GPU, VRAM, or runtime engine metrics.
+- Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
+
 ## Hugging Face GGUF discovery — 2026-12-18
 
 - Added read-only discovery for a user-supplied public Hugging Face repository identifier or URL.

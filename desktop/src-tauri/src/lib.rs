@@ -43,6 +43,14 @@ struct DesktopStatus {
     endpoint: Option<String>,
     installed_models: usize,
     models: Vec<DesktopModel>,
+    hardware: DesktopHardware,
+}
+
+#[derive(Serialize)]
+struct DesktopHardware {
+    total_memory_bytes: u64,
+    available_memory_bytes: u64,
+    available_storage_bytes: u64,
 }
 
 #[derive(Serialize)]
@@ -103,6 +111,20 @@ fn desktop_repository(repository: forgeserve_core::ModelRepository) -> DesktopRe
     }
 }
 
+fn desktop_hardware() -> DesktopHardware {
+    let hardware = forgeserve_core::detect_hardware();
+    DesktopHardware {
+        total_memory_bytes: hardware.total_memory_bytes,
+        available_memory_bytes: hardware.available_memory_bytes,
+        available_storage_bytes: hardware
+            .disks
+            .into_iter()
+            .map(|disk| disk.available_bytes)
+            .max()
+            .unwrap_or(0),
+    }
+}
+
 #[tauri::command]
 fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String> {
     let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
@@ -113,6 +135,7 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
         endpoint,
         installed_models: registry.models().len(),
         models: registry.models().iter().map(desktop_model).collect(),
+        hardware: desktop_hardware(),
     })
 }
 

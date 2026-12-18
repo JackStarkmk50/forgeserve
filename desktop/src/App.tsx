@@ -19,6 +19,13 @@ type DesktopStatus = {
   endpoint: string | null;
   installed_models: number;
   models: DesktopModel[];
+  hardware: DesktopHardware;
+};
+
+type DesktopHardware = {
+  total_memory_bytes: number;
+  available_memory_bytes: number;
+  available_storage_bytes: number;
 };
 
 type DesktopModel = {
@@ -261,6 +268,18 @@ function App() {
                       <Heading level={2}>{status?.installed_models ?? "—"}</Heading>
                       <Text as="p" color="secondary">
                         {status?.installed_models === 1 ? "One model is registered locally." : "Models are registered locally; nothing is downloaded automatically."}
+                      </Text>
+                    </VStack>
+                  </Card>
+
+                  <Card padding={4} variant="default">
+                    <VStack gap={2}>
+                      <Text as="p" type="label" color="secondary">
+                        Available capacity
+                      </Text>
+                      <Heading level={2}>{status ? formatBytes(status.hardware.available_memory_bytes) : "—"}</Heading>
+                      <Text as="p" color="secondary">
+                        {status ? `${formatBytes(status.hardware.total_memory_bytes)} RAM total · ${formatBytes(status.hardware.available_storage_bytes)} free storage` : "Refresh to inspect local capacity."}
                       </Text>
                     </VStack>
                   </Card>
