@@ -365,3 +365,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added `serve --max-concurrent <count>` and `--timeout-seconds <seconds>` for explicit local gateway tuning.
 - Both options retain the existing safe defaults when omitted and reject zero values through the shared validated gateway configuration.
+
+## Local client setup — 2026-12-19
+
+- Added copyable curl, Python, and JavaScript examples for the authenticated local chat-completions endpoint.
+- Examples use the registered model identifier and loopback-only gateway URL; they do not provision or download a model.

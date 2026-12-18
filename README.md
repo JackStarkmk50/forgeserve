@@ -42,6 +42,8 @@ Use managed mode only with a local, explicitly selected llama.cpp binary and a m
 
 The desktop app can inspect an installed llama.cpp server, import an existing GGUF file, and start or stop a loopback-only local endpoint. Its generated gateway key is shown only for the active desktop session and is not written to disk.
 
+Copyable curl, Python, and JavaScript client examples are in [CLIENTS.md](CLIENTS.md).
+
 ## Workspace
 
 - `crates/forgeserve-core`: shared domain types for the CLI, service, and desktop app.
