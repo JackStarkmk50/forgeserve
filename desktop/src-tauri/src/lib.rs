@@ -1,14 +1,26 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+use serde::Serialize;
+
+#[derive(Serialize)]
+struct DesktopStatus {
+    server: &'static str,
+    installed_models: usize,
+}
+
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn status() -> Result<DesktopStatus, String> {
+    let registry = forgeserve_core::ModelRegistry::open(forgeserve_core::default_registry_path())
+        .map_err(|error| error.to_string())?;
+    Ok(DesktopStatus {
+        server: "stopped",
+        installed_models: registry.models().len(),
+    })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![status])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
