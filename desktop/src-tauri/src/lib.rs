@@ -64,14 +64,14 @@ struct DesktopModel {
 struct DesktopRepository {
     id: String,
     revision: String,
-    gguf_files: Vec<DesktopRemoteFile>,
+    artifacts: Vec<DesktopRemoteArtifact>,
 }
 
 #[derive(Serialize)]
-struct DesktopRemoteFile {
-    path: String,
+struct DesktopRemoteArtifact {
+    id: String,
+    files: usize,
     bytes: u64,
-    download_url: String,
 }
 
 #[derive(Serialize)]
@@ -99,13 +99,13 @@ fn desktop_repository(repository: forgeserve_core::ModelRepository) -> DesktopRe
     DesktopRepository {
         id: repository.id,
         revision: repository.revision,
-        gguf_files: repository
-            .gguf_files
+        artifacts: repository
+            .artifacts
             .into_iter()
-            .map(|file| DesktopRemoteFile {
-                path: file.path,
-                bytes: file.bytes,
-                download_url: file.download_url,
+            .map(|artifact| DesktopRemoteArtifact {
+                id: artifact.id,
+                files: artifact.files.len(),
+                bytes: artifact.bytes,
             })
             .collect(),
     }
@@ -177,6 +177,40 @@ async fn discover_repository(repository: String) -> Result<DesktopRepository, St
         forgeserve_core::discover_huggingface_repository(&repository)
             .map(desktop_repository)
             .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn download_repository_artifact(
+    repository: String,
+    artifact_id: String,
+    destination: String,
+) -> Result<DesktopModel, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let repository = forgeserve_core::discover_huggingface_repository(&repository)
+            .map_err(|error| error.to_string())?;
+        let artifact = repository
+            .artifacts
+            .into_iter()
+            .find(|artifact| artifact.id == artifact_id)
+            .ok_or_else(|| "selected artifact was not found in repository metadata".to_owned())?;
+        let primary = artifact
+            .files
+            .first()
+            .ok_or_else(|| "selected artifact has no files".to_owned())?;
+        let primary_name = std::path::Path::new(&primary.path)
+            .file_name()
+            .ok_or_else(|| "selected artifact has an invalid file name".to_owned())?;
+        let result = forgeserve_core::download_model_artifact(&artifact, &destination)
+            .map_err(|error| error.to_string())?;
+        let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
+            .map_err(|error| error.to_string())?;
+        let model = registry
+            .import(result.destination.join(primary_name))
+            .map_err(|error| error.to_string())?;
+        Ok(desktop_model(model))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -360,6 +394,7 @@ pub fn run() {
             remove_model,
             download_and_import_model,
             discover_repository,
+            download_repository_artifact,
             inspect_engine,
             start_service,
             stop_service

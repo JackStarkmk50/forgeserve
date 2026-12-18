@@ -296,6 +296,13 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - A retry reuses completed shards only when their length matches repository metadata and keeps partial shards resumable.
 - Verified the Qwen4 target metadata: `UD-Q4_K_XL` is a two-file artifact totaling 36,239,364,384 bytes. No model artifact was transferred during verification.
 
+## Desktop GGUF artifact transfers — 2026-12-18
+
+- The desktop repository browser now presents complete GGUF artifacts with their shard count and aggregate size.
+- A user must select an artifact, choose its destination directory, and explicitly start the transfer; completion imports the validated artifact into the local registry.
+- The desktop no longer presents a numbered shard as if it were a standalone model.
+- Verified workspace formatting, tests, strict linting, production build, and Astryx source/build checks.
+
 ## Hardware capacity baseline — 2026-12-18
 
 - Added a cross-platform hardware snapshot for CPU architecture and core count, total and available RAM, and mounted-disk available capacity.

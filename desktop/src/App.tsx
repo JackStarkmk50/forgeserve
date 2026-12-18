@@ -48,13 +48,13 @@ type ServiceStart = {
 type DesktopRepository = {
   id: string;
   revision: string;
-  gguf_files: DesktopRemoteFile[];
+  artifacts: DesktopRemoteArtifact[];
 };
 
-type DesktopRemoteFile = {
-  path: string;
+type DesktopRemoteArtifact = {
+  id: string;
+  files: number;
   bytes: number;
-  download_url: string;
 };
 
 function formatBytes(bytes: number) {
@@ -73,6 +73,9 @@ function App() {
   const [repositoryInput, setRepositoryInput] = useState("");
   const [repository, setRepository] = useState<DesktopRepository | null>(null);
   const [isDiscoveringRepository, setIsDiscoveringRepository] = useState(false);
+  const [selectedArtifact, setSelectedArtifact] = useState<DesktopRemoteArtifact | null>(null);
+  const [artifactDestination, setArtifactDestination] = useState("");
+  const [isDownloadingArtifact, setIsDownloadingArtifact] = useState(false);
   const [enginePath, setEnginePath] = useState("");
   const [selectedEngine, setSelectedEngine] = useState("llama.cpp");
   const [engine, setEngine] = useState<EngineInspection | null>(null);
@@ -152,6 +155,28 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not load repository metadata.");
     } finally {
       setIsDiscoveringRepository(false);
+    }
+  }
+
+  async function downloadArtifact() {
+    if (!repository || !selectedArtifact || !artifactDestination.trim()) {
+      return;
+    }
+    setIsDownloadingArtifact(true);
+    setError("");
+    try {
+      await invoke<DesktopModel>("download_repository_artifact", {
+        repository: repository.id,
+        artifactId: selectedArtifact.id,
+        destination: artifactDestination.trim(),
+      });
+      setSelectedArtifact(null);
+      setArtifactDestination("");
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not download this model artifact.");
+    } finally {
+      setIsDownloadingArtifact(false);
     }
   }
 
@@ -402,6 +427,7 @@ function App() {
                         onChange={(value) => {
                           setRepositoryInput(value);
                           setRepository(null);
+                          setSelectedArtifact(null);
                         }}
                         placeholder="owner/model-name"
                         width="100%"
@@ -423,27 +449,50 @@ function App() {
                   {repository ? (
                     <VStack gap={2}>
                       <Text as="p" color="secondary">
-                        {repository.id} · {repository.gguf_files.length} GGUF files on {repository.revision}
+                        {repository.id} · {repository.artifacts.length} GGUF artifacts on {repository.revision}
                       </Text>
                       <List hasDividers edge="flush">
-                        {repository.gguf_files.map((file) => (
+                        {repository.artifacts.map((artifact) => (
                           <ListItem
-                            key={file.path}
-                            itemKey={file.path}
-                            label={file.path}
-                            description={formatBytes(file.bytes)}
+                            key={artifact.id}
+                            itemKey={artifact.id}
+                            label={artifact.id}
+                            description={`${artifact.files} ${artifact.files === 1 ? "file" : "files"} · ${formatBytes(artifact.bytes)}`}
                             endContent={
                               <Button
-                                label="Use for download"
+                                label="Select artifact"
                                 variant="secondary"
                                 onClick={() => {
-                                  setModelUrl(file.download_url);
+                                  setSelectedArtifact(artifact);
                                 }}
                               />
                             }
                           />
                         ))}
                       </List>
+                      {selectedArtifact ? (
+                        <FormLayout>
+                          <TextInput
+                            label={`Save ${selectedArtifact.id} to`}
+                            value={artifactDestination}
+                            onChange={setArtifactDestination}
+                            placeholder="C:\\Models\\chosen-artifact"
+                            width="100%"
+                            isDisabled={isDownloadingArtifact}
+                            hasAutoCorrect={false}
+                            hasSpellCheck={false}
+                          />
+                          <HStack gap={2}>
+                            <Button
+                              label="Download selected artifact"
+                              variant="primary"
+                              onClick={downloadArtifact}
+                              isLoading={isDownloadingArtifact}
+                              isDisabled={!artifactDestination.trim()}
+                            />
+                          </HStack>
+                        </FormLayout>
+                      ) : null}
                     </VStack>
                   ) : null}
                 </VStack>
