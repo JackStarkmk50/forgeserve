@@ -347,7 +347,7 @@ fn make_executable(_path: &Path) {}
 mod tests {
     use std::{
         fs,
-        io::{Read, Write},
+        io::{Cursor, Read, Write},
         net::TcpListener,
         path::PathBuf,
         thread,
@@ -355,8 +355,11 @@ mod tests {
     };
 
     use sha2::{Digest, Sha256};
+    use zip::{ZipWriter, write::SimpleFileOptions};
 
-    use super::{EngineDownloadKind, EngineInstallError, install_engine_binary};
+    use super::{
+        EngineDownloadKind, EngineInstallError, install_engine_binary, install_engine_from_zip,
+    };
 
     fn workspace() -> PathBuf {
         let nonce = SystemTime::now()
@@ -388,6 +391,15 @@ mod tests {
             stream.flush().expect("flush response");
         });
         format!("http://{address}/engine")
+    }
+
+    fn archive_with(member: &str, body: &[u8]) -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        archive
+            .start_file(member, SimpleFileOptions::default())
+            .expect("archive member");
+        archive.write_all(body).expect("archive contents");
+        archive.finish().expect("finish archive").into_inner()
     }
 
     #[test]
@@ -422,6 +434,47 @@ mod tests {
             "unexpected error: {error:?}"
         );
         assert!(destination.with_extension("download").is_file());
+        assert!(!destination.exists());
+        fs::remove_dir_all(directory).expect("remove workspace");
+    }
+
+    #[test]
+    fn rejects_unsafe_archive_members_before_network_access() {
+        let directory = workspace();
+        let error = install_engine_from_zip(
+            EngineDownloadKind::LlamaCpp,
+            "http://127.0.0.1:9/engine.zip",
+            &"a".repeat(64),
+            "../llama-server",
+            directory.join("llama-server"),
+        )
+        .expect_err("unsafe archive member");
+
+        assert!(matches!(error, EngineInstallError::InvalidArchiveMember));
+        fs::remove_dir_all(directory).expect("remove workspace");
+    }
+
+    #[test]
+    fn leaves_the_verified_archive_when_the_selected_member_is_missing() {
+        let directory = workspace();
+        let destination = directory.join("llama-server");
+        let archive = archive_with("bin/other-server", b"not selected");
+        let checksum = format!("{:x}", Sha256::digest(&archive));
+        let url = server(Box::leak(archive.into_boxed_slice()));
+
+        let error = install_engine_from_zip(
+            EngineDownloadKind::LlamaCpp,
+            &url,
+            &checksum,
+            "bin/llama-server",
+            &destination,
+        )
+        .expect_err("missing archive member");
+
+        assert!(
+            matches!(error, EngineInstallError::ArchiveMemberNotFound(member) if member == "bin/llama-server")
+        );
+        assert!(destination.with_extension("zip.download").is_file());
         assert!(!destination.exists());
         fs::remove_dir_all(directory).expect("remove workspace");
     }
