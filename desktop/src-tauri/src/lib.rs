@@ -210,6 +210,22 @@ fn remove_model(state: tauri::State<'_, DesktopState>, id: String) -> Result<Des
 }
 
 #[tauri::command]
+fn delete_model_files(
+    state: tauri::State<'_, DesktopState>,
+    id: String,
+) -> Result<DesktopModel, String> {
+    if current_service(&state)?.0 == "running" {
+        return Err("stop the local service before deleting model files".to_owned());
+    }
+    let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
+        .map_err(|error| error.to_string())?;
+    let model = registry
+        .delete_files(&id)
+        .map_err(|error| error.to_string())?;
+    Ok(desktop_model(&model))
+}
+
+#[tauri::command]
 async fn download_and_import_model(
     state: tauri::State<'_, DesktopState>,
     transfer_id: String,
@@ -548,6 +564,7 @@ pub fn run() {
             status,
             import_model,
             remove_model,
+            delete_model_files,
             download_and_import_model,
             discover_repository,
             download_repository_artifact,

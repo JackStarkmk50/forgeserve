@@ -449,3 +449,9 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added shared pause and resume controls that stop direct and artifact transfers at a completed response chunk without discarding partial data.
 - Desktop transfers expose pause, resume, and cancel actions while a user-confirmed transfer is active.
+
+## Explicit local model deletion — 2026-12-19
+
+- Kept registration removal non-destructive and added a separate deletion path for every registered GGUF shard.
+- File deletion stages shards beside their original paths before persisting the changed registry, so a missing or locked shard leaves the original registration intact.
+- Desktop deletion requires an explicit destructive confirmation; CLI deletion requires `model delete <id> --yes`.

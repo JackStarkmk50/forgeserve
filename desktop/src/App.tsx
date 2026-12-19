@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { AppShell } from "@astryxdesign/core/AppShell";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -106,6 +107,8 @@ function App() {
   const [isInstallingEngine, setIsInstallingEngine] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [removingModelId, setRemovingModelId] = useState("");
+  const [modelPendingDeletion, setModelPendingDeletion] = useState<DesktopModel | null>(null);
+  const [deletingModelId, setDeletingModelId] = useState("");
   const [serviceKey, setServiceKey] = useState("");
   const [isStartingService, setIsStartingService] = useState(false);
   const [isStoppingService, setIsStoppingService] = useState(false);
@@ -283,6 +286,27 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not remove this model registration.");
     } finally {
       setRemovingModelId("");
+    }
+  }
+
+  async function deleteModelFiles() {
+    if (!modelPendingDeletion) {
+      return;
+    }
+    const model = modelPendingDeletion;
+    setDeletingModelId(model.id);
+    setError("");
+    try {
+      await invoke<DesktopModel>("delete_model_files", { id: model.id });
+      if (selectedModelId === model.id) {
+        setSelectedModelId("");
+      }
+      setModelPendingDeletion(null);
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete this model's files.");
+    } finally {
+      setDeletingModelId("");
     }
   }
 
@@ -830,15 +854,25 @@ function App() {
                           label={model.display_name}
                           description={`${model.id} · ${formatBytes(model.bytes)}`}
                           endContent={
-                            <Button
-                              label="Remove registration"
-                              variant="secondary"
-                              onClick={() => {
-                                void removeModel(model);
-                              }}
-                              isLoading={removingModelId === model.id}
-                              isDisabled={status?.server === "running" || Boolean(removingModelId)}
-                            />
+                            <HStack gap={2} wrap="wrap">
+                              <Button
+                                label="Remove registration"
+                                variant="secondary"
+                                onClick={() => {
+                                  void removeModel(model);
+                                }}
+                                isLoading={removingModelId === model.id}
+                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId)}
+                              />
+                              <Button
+                                label="Delete files"
+                                variant="destructive"
+                                onClick={() => {
+                                  setModelPendingDeletion(model);
+                                }}
+                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId)}
+                              />
+                            </HStack>
                           }
                         />
                       ))}
@@ -947,6 +981,21 @@ function App() {
             </VStack>
           </LayoutContent>
         }
+      />
+      <AlertDialog
+        isOpen={Boolean(modelPendingDeletion)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen && !deletingModelId) {
+            setModelPendingDeletion(null);
+          }
+        }}
+        title="Delete local model files?"
+        description={modelPendingDeletion ? `This permanently deletes every registered GGUF file for ${modelPendingDeletion.display_name} and removes it from ForgeServe.` : ""}
+        actionLabel="Delete files"
+        onAction={() => {
+          void deleteModelFiles();
+        }}
+        isActionLoading={Boolean(deletingModelId)}
       />
     </AppShell>
   );

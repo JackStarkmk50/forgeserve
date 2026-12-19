@@ -177,6 +177,37 @@ impl ModelRegistry {
         Ok(model)
     }
 
+    /// Deletes every file registered for a model and removes its registration.
+    ///
+    /// The files are first renamed beside their original locations. This prevents a locked or
+    /// missing shard from leaving the registry changed while the original model remains intact.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the model is not registered, a shard cannot be staged, or the
+    /// updated registry cannot be persisted.
+    pub fn delete_files(&mut self, id: &str) -> Result<ModelRecord, ModelError> {
+        let index = self
+            .models
+            .iter()
+            .position(|model| model.id == id)
+            .ok_or_else(|| ModelError::ModelNotRegistered(id.to_owned()))?;
+        let model = self.models[index].clone();
+        let staged = stage_model_files(&model)?;
+
+        let removed = self.models.remove(index);
+        if let Err(error) = self.save() {
+            self.models.insert(index, removed);
+            restore_staged_files(&staged);
+            return Err(error);
+        }
+
+        for (_, temporary) in staged {
+            fs::remove_file(temporary)?;
+        }
+        Ok(model)
+    }
+
     fn save(&self) -> Result<(), ModelError> {
         let parent = self.path.parent().ok_or_else(|| {
             ModelError::Io(std::io::Error::other(
@@ -194,6 +225,44 @@ impl ModelRegistry {
         }
         fs::rename(temporary, &self.path)?;
         Ok(())
+    }
+}
+
+fn stage_model_files(model: &ModelRecord) -> Result<Vec<(PathBuf, PathBuf)>, ModelError> {
+    let mut staged = Vec::with_capacity(model.shard_paths.len());
+    for source in &model.shard_paths {
+        if !source.is_file() {
+            restore_staged_files(&staged);
+            return Err(ModelError::MissingShard(source.clone()));
+        }
+
+        let file_name = source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| ModelError::NotAFile(source.clone()))?;
+        let temporary = source.with_file_name(format!(".{file_name}.{}.deleting", model.id));
+        if temporary.exists() {
+            restore_staged_files(&staged);
+            return Err(ModelError::Io(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!(
+                    "deletion staging file already exists: {}",
+                    temporary.display()
+                ),
+            )));
+        }
+        if let Err(error) = fs::rename(source, &temporary) {
+            restore_staged_files(&staged);
+            return Err(ModelError::Io(error));
+        }
+        staged.push((source.clone(), temporary));
+    }
+    Ok(staged)
+}
+
+fn restore_staged_files(staged: &[(PathBuf, PathBuf)]) {
+    for (source, temporary) in staged.iter().rev() {
+        let _ = fs::rename(temporary, source);
     }
 }
 
@@ -358,6 +427,25 @@ mod tests {
         assert_eq!(removed.id, id);
         assert!(model_path.is_file());
         assert_eq!(registry.models().len(), 0);
+        fs::remove_dir_all(directory).expect("remove test workspace");
+    }
+
+    #[test]
+    fn deletes_all_registered_shards_and_the_registration() {
+        let directory = workspace();
+        let first = directory.join("fixture-00001-of-00002.gguf");
+        let second = directory.join("fixture-00002-of-00002.gguf");
+        write_gguf(&first);
+        write_gguf(&second);
+        let mut registry = ModelRegistry::open(directory.join("models.json")).expect("registry");
+        let id = registry.import(&first).expect("valid model").id.clone();
+
+        let deleted = registry.delete_files(&id).expect("delete model files");
+
+        assert_eq!(deleted.id, id);
+        assert!(!first.exists());
+        assert!(!second.exists());
+        assert_eq!(registry.models(), []);
         fs::remove_dir_all(directory).expect("remove test workspace");
     }
 }
