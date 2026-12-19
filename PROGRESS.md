@@ -419,6 +419,7 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Benchmark requests now explicitly stream and record total response time alongside time to first response byte.
 - Completion-token throughput remains available only when the selected engine returns usage information in its stream; unavailable metrics are reported as such rather than estimated.
+- Verified the path against the explicitly registered Qwen3-0.6B fixture and RustingStrata 1.8.6: one measured run produced a 1,509.7 ms first response byte, 3,943.3 ms total response, and 4.06 tokens/second. This is one local development observation only.
 
 ## NVIDIA hardware capacity — 2026-12-19
 

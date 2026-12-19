@@ -2,7 +2,7 @@
 
 ForgeServe has a repeatable local benchmark command for explicitly selected, already registered models. It does not download models or engines.
 
-Run ForgeServe benchmark with an engine name, engine binary path, registered model ID, optional run count, and optional engine port. The runner starts the selected engine on loopback, performs one warm-up, executes three measured requests by default, then prints JSON with per-run end-to-end latency, response bytes, median latency, and current CPU/RAM metadata. It is a local development measurement, not an engine recommendation.
+Run ForgeServe benchmark with an engine name, engine binary path, registered model ID, optional run count, and optional engine port. The runner starts the selected engine on loopback, performs one warm-up, executes three measured streaming requests by default, then prints JSON with per-run end-to-end latency, time to first response byte, response bytes, median timing, and current CPU/RAM metadata. It is a local development measurement, not an engine recommendation.
 
 ## Required record
 
@@ -51,3 +51,21 @@ This was a single local run of the benchmark runner, not a comparison or recomme
 | Hardware | AMD Ryzen 5 5600, 12 logical CPUs, 17,102,315,520 bytes RAM |
 
 The engine reported roughly 7.7 to 8.5 decode tokens/second for these requests. No GPU, concurrency, sustained-load, or cross-engine comparison claim follows from this development run.
+
+## RustingStrata streaming timing check — 2026-12-19
+
+This is one explicit post-change verification of the streaming benchmark path, not a comparison or recommendation.
+
+| Field | Value |
+| --- | --- |
+| Engine | RustingStrata 1.8.6 |
+| Model | Qwen3-0.6B-Q4_0, 428,970,080 bytes |
+| Configuration | loopback engine, default engine settings, 16 generated tokens, temperature 0 |
+| Warm-up | one successful streaming request, excluded from measurements |
+| Measured requests | one successful streaming request |
+| Time to first response byte | 1,509.723 ms |
+| End-to-end latency | 3,943.334 ms |
+| Completion throughput | 4.057 tokens/second (16 reported completion tokens) |
+| Hardware | AMD Ryzen 5 5600, 12 logical CPUs, 17,102,315,520 bytes RAM; NVIDIA GeForce RTX 4060 available but not attributed to this run |
+
+This confirms the runner captures an actual streaming response and its first response byte. It does not establish latency, throughput, accelerator, concurrency, or cross-engine claims beyond this exact local observation.
