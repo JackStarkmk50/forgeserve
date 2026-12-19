@@ -115,11 +115,18 @@ impl GitHubAsset {
             name: self.name,
             url: self.browser_download_url,
             bytes: self.size,
-            sha256: self
-                .digest
-                .and_then(|digest| digest.strip_prefix("sha256:").map(str::to_owned)),
+            sha256: self.digest.and_then(|digest| published_sha256(&digest)),
         }
     }
+}
+
+fn published_sha256(digest: &str) -> Option<String> {
+    let digest = digest.strip_prefix("sha256:")?;
+    (digest.len() == 64
+        && digest
+            .chars()
+            .all(|character| character.is_ascii_hexdigit()))
+    .then(|| digest.to_ascii_lowercase())
 }
 
 #[cfg(test)]
@@ -138,7 +145,7 @@ mod tests {
                     "name": "engine.exe",
                     "browser_download_url": "https://example.test/engine.exe",
                     "size": 42,
-                    "digest": "sha256:0123456789abcdef"
+                    "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 }]
             }"#,
         )
@@ -148,7 +155,7 @@ mod tests {
         assert_eq!(release.name, "v1.2.3");
         assert_eq!(
             release.assets[0].sha256.as_deref(),
-            Some("0123456789abcdef")
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         );
         assert_eq!(release.assets[0].bytes, 42);
     }
@@ -166,6 +173,27 @@ mod tests {
                     "browser_download_url": "https://example.test/engine",
                     "size": 1,
                     "digest": "sha512:unexpected"
+                }]
+            }"#,
+        )
+        .expect("release response");
+
+        assert_eq!(release.into_release().assets[0].sha256, None);
+    }
+
+    #[test]
+    fn omits_incomplete_sha256_asset_digests() {
+        let release = serde_json::from_str::<GitHubRelease>(
+            r#"{
+                "tag_name": "v1.2.3",
+                "name": "Engine",
+                "html_url": "https://example.test/release",
+                "published_at": null,
+                "assets": [{
+                    "name": "engine",
+                    "browser_download_url": "https://example.test/engine",
+                    "size": 1,
+                    "digest": "sha256:too-short"
                 }]
             }"#,
         )
