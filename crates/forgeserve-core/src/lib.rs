@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 mod catalog;
 mod compatibility;
 mod engine_download;
+mod engine_releases;
 mod engines;
 mod hardware;
 mod models;
@@ -21,6 +22,9 @@ pub use compatibility::{CompatibilityRecord, CompatibilityStore, default_compati
 pub use engine_download::{
     EngineDownloadKind, EngineInstallError, EngineInstallResult, install_engine_binary,
     install_engine_from_zip,
+};
+pub use engine_releases::{
+    EngineRelease, EngineReleaseAsset, EngineReleaseError, discover_latest_engine_release,
 };
 pub use engines::{
     LlamaCapabilities, LlamaCapability, LlamaCppAdapter, LlamaError, LlamaInstallation,

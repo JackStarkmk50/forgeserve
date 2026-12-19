@@ -9,8 +9,8 @@ use forgeserve_core::{
     Compatibility, Engine, EngineDownloadKind, LlamaCapability, LlamaCppAdapter, LlamaLaunchPlan,
     LlamaProcess, ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
     RustingStrataProcess, StatusSnapshot, default_registry_path, detect_hardware,
-    discover_huggingface_repository, download_model, download_model_artifact,
-    install_engine_binary, install_engine_from_zip,
+    discover_huggingface_repository, discover_latest_engine_release, download_model,
+    download_model_artifact, install_engine_binary, install_engine_from_zip,
 };
 use forgeserve_service::{GatewayConfig, gateway_address, generate_api_key, serve_until};
 
@@ -29,6 +29,9 @@ fn main() -> ExitCode {
         [command] if command == "hardware" => hardware(),
         [command] if command == "status" => status(),
         [group, command] if group == "engine" && command == "list" => engines(),
+        [group, command, engine] if group == "engine" && command == "releases" => {
+            discover_engine_release(engine)
+        }
         [group, command, engine, path] if group == "engine" && command == "inspect" => {
             inspect_named_engine(engine, path)
         }
@@ -82,6 +85,7 @@ fn print_help() {
     println!("  hardware     Report CPU, RAM, and local storage capacity");
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
+    println!("  engine releases <engine>  List the latest upstream release without installing it");
     println!("  engine inspect [engine] <path>  Check a local engine executable");
     println!(
         "  engine install <engine> <url> <sha256> <path>  Download and verify a selected engine binary"
@@ -174,6 +178,39 @@ fn engines() -> ExitCode {
         println!("{}: {}", engine.id(), Compatibility::Untested.label());
     }
     ExitCode::SUCCESS
+}
+
+fn discover_engine_release(engine: &str) -> ExitCode {
+    let Some(engine) = EngineDownloadKind::parse(engine) else {
+        eprintln!("Unknown engine: {engine}");
+        return ExitCode::from(2);
+    };
+    match discover_latest_engine_release(engine) {
+        Ok(release) => {
+            println!("release: {}", release.name);
+            println!("tag: {}", release.tag);
+            println!("page: {}", release.url);
+            if let Some(published_at) = release.published_at {
+                println!("published: {published_at}");
+            }
+            for asset in release.assets {
+                println!("asset: {}  {} bytes", asset.name, asset.bytes);
+                println!("  url: {}", asset.url);
+                println!(
+                    "  sha256: {}",
+                    asset
+                        .sha256
+                        .as_deref()
+                        .unwrap_or("not published by upstream")
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Engine release lookup failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn inspect_engine(path: &str) -> ExitCode {
