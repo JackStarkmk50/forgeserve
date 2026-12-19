@@ -1178,6 +1178,15 @@ function App() {
                           endContent={
                             <HStack gap={2} wrap="wrap">
                               <Button
+                                label="Use with server"
+                                variant="primary"
+                                onClick={() => {
+                                  setSelectedModelId(model.id);
+                                  setActiveWorkspace("server");
+                                }}
+                                isDisabled={serviceIsActive || Boolean(removingModelId) || Boolean(deletingModelId)}
+                              />
+                              <Button
                                 label="Verify files"
                                 variant="secondary"
                                 onClick={() => {
