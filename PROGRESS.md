@@ -475,3 +475,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added a shared verification path that rechecks every registered GGUF shard, its header, and aggregate byte count without modifying files or registrations.
 - CLI and desktop expose the same explicit action and report clear missing, malformed, or changed-file errors.
+
+## Bounded request queuing — 2026-12-19
+
+- Added an optional bounded queue for excess inference requests; its default remains zero for immediate overload rejection.
+- CLI and desktop expose the queue limit, and metrics now distinguish queued requests from active, completed, and rejected work.

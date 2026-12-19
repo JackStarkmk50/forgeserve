@@ -71,6 +71,7 @@ struct DesktopMetrics {
     active_requests: usize,
     completed_requests: u64,
     rejected_requests: u64,
+    queued_requests: usize,
 }
 
 #[derive(Serialize)]
@@ -149,6 +150,7 @@ fn desktop_metrics(metrics: GatewayMetricsSnapshot) -> DesktopMetrics {
         active_requests: metrics.active_requests,
         completed_requests: metrics.completed_requests,
         rejected_requests: metrics.rejected_requests,
+        queued_requests: metrics.queued_requests,
     }
 }
 
@@ -466,12 +468,14 @@ fn inspect_engine(engine: String, path: String) -> Result<EngineInspection, Stri
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn start_service(
     state: tauri::State<'_, DesktopState>,
     model_id: String,
     engine: String,
     engine_path: String,
     max_concurrent_requests: usize,
+    max_queued_requests: usize,
     request_timeout_seconds: u64,
     allow_lan: bool,
 ) -> Result<ServiceStart, String> {
@@ -537,6 +541,7 @@ fn start_service(
     };
     let config = GatewayConfig::new(&gateway_key, 1_048_576)
         .and_then(|config| config.with_max_concurrent_requests(max_concurrent_requests))
+        .map(|config| config.with_max_queued_requests(max_queued_requests))
         .and_then(|config| {
             config.with_request_timeout(Duration::from_secs(request_timeout_seconds))
         })

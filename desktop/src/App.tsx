@@ -36,6 +36,7 @@ type DesktopSettings = {
 
 type DesktopMetrics = {
   active_requests: number;
+  queued_requests: number;
   completed_requests: number;
   rejected_requests: number;
 };
@@ -130,6 +131,7 @@ function App() {
   const [isStoppingService, setIsStoppingService] = useState(false);
   const [copied, setCopied] = useState("");
   const [maxConcurrentRequests, setMaxConcurrentRequests] = useState(1);
+  const [maxQueuedRequests, setMaxQueuedRequests] = useState(0);
   const [requestTimeoutSeconds, setRequestTimeoutSeconds] = useState(120);
   const [lanAccess, setLanAccess] = useState(false);
   const [benchmarkRuns, setBenchmarkRuns] = useState(3);
@@ -411,6 +413,7 @@ function App() {
         engine: selectedEngine,
         enginePath: enginePath.trim(),
         maxConcurrentRequests,
+        maxQueuedRequests,
         requestTimeoutSeconds,
         allowLan: lanAccess,
       });
@@ -1042,6 +1045,7 @@ function App() {
                       width="100%"
                       isDisabled={status?.server === "running" || isStartingService}
                     />
+                    <NumberInput label="Maximum queued requests" description="Set 0 to reject excess requests immediately." min={0} step={1} value={maxQueuedRequests} onChange={setMaxQueuedRequests} isIntegerOnly hasNumberSteppers width="100%" isDisabled={status?.server === "running" || isStartingService} />
                     <NumberInput
                       label="Upstream timeout"
                       description="Time ForgeServe waits for the local engine before returning an error."

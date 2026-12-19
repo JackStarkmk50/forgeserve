@@ -490,6 +490,7 @@ struct ServeOptions {
     model_id: Option<String>,
     engine_port: Option<u16>,
     max_concurrent_requests: Option<usize>,
+    max_queued_requests: Option<usize>,
     request_timeout_seconds: Option<u64>,
     allow_lan: bool,
 }
@@ -522,6 +523,9 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
             [flag, value] if flag == "--engine-port" => options.engine_port = value.parse().ok(),
             [flag, value] if flag == "--max-concurrent" => {
                 options.max_concurrent_requests = value.parse().ok();
+            }
+            [flag, value] if flag == "--max-queued" => {
+                options.max_queued_requests = value.parse().ok();
             }
             [flag, value] if flag == "--timeout-seconds" => {
                 options.request_timeout_seconds = value.parse().ok();
@@ -606,6 +610,9 @@ fn configure_gateway(
         config = config
             .with_max_concurrent_requests(limit)
             .map_err(|error| error.to_string())?;
+    }
+    if let Some(limit) = options.max_queued_requests {
+        config = config.with_max_queued_requests(limit);
     }
     if let Some(seconds) = options.request_timeout_seconds {
         config = config

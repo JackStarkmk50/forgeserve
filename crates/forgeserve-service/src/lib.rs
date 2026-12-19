@@ -53,6 +53,7 @@ pub struct GatewayMetrics {
 #[derive(Default)]
 struct GatewayMetricsState {
     active: AtomicUsize,
+    queued: AtomicUsize,
     completed: AtomicU64,
     rejected: AtomicU64,
 }
@@ -61,6 +62,7 @@ struct GatewayMetricsState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct GatewayMetricsSnapshot {
     pub active_requests: usize,
+    pub queued_requests: usize,
     pub completed_requests: u64,
     pub rejected_requests: u64,
 }
@@ -71,6 +73,7 @@ impl GatewayMetrics {
     pub fn snapshot(&self) -> GatewayMetricsSnapshot {
         GatewayMetricsSnapshot {
             active_requests: self.state.active.load(Ordering::Relaxed),
+            queued_requests: self.state.queued.load(Ordering::Relaxed),
             completed_requests: self.state.completed.load(Ordering::Relaxed),
             rejected_requests: self.state.rejected.load(Ordering::Relaxed),
         }
@@ -86,6 +89,19 @@ impl GatewayMetrics {
 
     fn reject_request(&self) {
         self.state.rejected.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn try_queue(&self, limit: usize) -> bool {
+        self.state
+            .queued
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |queued| {
+                (queued < limit).then_some(queued + 1)
+            })
+            .is_ok()
+    }
+
+    fn leave_queue(&self) {
+        self.state.queued.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -110,6 +126,7 @@ pub struct GatewayConfig {
     backend: Option<reqwest::Url>,
     backend_api_key: Option<String>,
     max_concurrent_requests: usize,
+    max_queued_requests: usize,
     request_timeout: Duration,
 }
 
@@ -133,6 +150,7 @@ impl GatewayConfig {
             backend: None,
             backend_api_key: None,
             max_concurrent_requests: 1,
+            max_queued_requests: 0,
             request_timeout: Duration::from_secs(120),
         })
     }
@@ -184,6 +202,13 @@ impl GatewayConfig {
         Ok(self)
     }
 
+    /// Sets the number of requests allowed to wait for an inference slot.
+    #[must_use]
+    pub fn with_max_queued_requests(mut self, limit: usize) -> Self {
+        self.max_queued_requests = limit;
+        self
+    }
+
     /// Sets the upstream request timeout.
     ///
     /// # Errors
@@ -206,6 +231,7 @@ impl fmt::Debug for GatewayConfig {
             .field("max_request_bytes", &self.max_request_bytes)
             .field("backend", &self.backend)
             .field("max_concurrent_requests", &self.max_concurrent_requests)
+            .field("max_queued_requests", &self.max_queued_requests)
             .field("request_timeout", &self.request_timeout)
             .field(
                 "backend_api_key",
@@ -274,6 +300,7 @@ struct GatewayState {
     backend_api_key: Option<String>,
     client: reqwest::Client,
     requests: Arc<Semaphore>,
+    max_queued_requests: usize,
     metrics: GatewayMetrics,
 }
 
@@ -310,6 +337,7 @@ pub fn router_with_metrics(
             .build()
             .expect("fixed local gateway client configuration is valid"),
         requests: Arc::new(Semaphore::new(config.max_concurrent_requests)),
+        max_queued_requests: config.max_queued_requests,
         metrics,
     });
     let protected = Router::new()
@@ -461,9 +489,20 @@ async fn chat_completions(
     let Some(backend) = &state.backend else {
         return unavailable();
     };
-    let Ok(permit) = Arc::clone(&state.requests).try_acquire_owned() else {
-        state.metrics.reject_request();
-        return too_many_requests();
+    let permit = match Arc::clone(&state.requests).try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) if state.metrics.try_queue(state.max_queued_requests) => {
+            let permit = Arc::clone(&state.requests).acquire_owned().await;
+            state.metrics.leave_queue();
+            match permit {
+                Ok(permit) => permit,
+                Err(_) => return unavailable(),
+            }
+        }
+        Err(_) => {
+            state.metrics.reject_request();
+            return too_many_requests();
+        }
     };
     let active_request = state.metrics.begin_request(permit);
     let Ok(url) = backend.join("v1/chat/completions") else {
