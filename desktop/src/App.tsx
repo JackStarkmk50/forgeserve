@@ -21,6 +21,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 type DesktopStatus = {
   server: "stopped" | "running";
   endpoint: string | null;
+  lan_endpoint: string | null;
   lan_access: boolean;
   installed_models: number;
   models: DesktopModel[];
@@ -478,6 +479,21 @@ function App() {
                             void copyToClipboard(`${status.endpoint}/v1`, "API endpoint");
                           }}
                         />
+                      ) : null}
+                      {status?.lan_endpoint ? (
+                        <VStack gap={1}>
+                          <Text as="p" color="secondary">
+                            LAN endpoint: {status.lan_endpoint}
+                          </Text>
+                          <Button
+                            label="Copy LAN endpoint"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              void copyToClipboard(`${status.lan_endpoint}/v1`, "LAN API endpoint");
+                            }}
+                          />
+                        </VStack>
                       ) : null}
                     </VStack>
                   </Card>

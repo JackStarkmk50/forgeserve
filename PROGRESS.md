@@ -465,3 +465,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added authenticated `GET /v1/metrics` counters for active, completed, and concurrency-rejected chat requests.
 - The desktop reads the same in-memory counters from its managed gateway; metrics contain no request content, credentials, or model data.
+
+## Desktop LAN endpoint discovery — 2026-12-19
+
+- LAN access now retains loopback as the default but shows a best-effort default-route IPv4 endpoint once a user explicitly enables all-interface binding.
+- The displayed endpoint is copyable and remains protected by the session API key; unavailable route discovery never fabricates an address.

@@ -43,6 +43,8 @@ Engine inspection runs only the selected executable's version and help commands.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. Non-loopback listeners require `--allow-lan true`; use them only on a trusted network. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. Generated keys are printed once and are not stored.
 
+When desktop LAN access is enabled, it shows and can copy a best-effort endpoint for the default local IPv4 route. If a usable route cannot be identified, use the computer’s trusted-network IPv4 address with port `9931`; clients still need the session API key.
+
 The CLI handles Ctrl+C through graceful gateway shutdown; managed engine processes remain owned for that lifetime and are released when the server returns.
 
 `POST /v1/chat/completions` forwards ordinary JSON responses and, when the request includes `"stream": true`, forwards successful upstream Server-Sent Events without buffering the completion. The local gateway admits one chat request at a time by default and returns `429` when that limit is occupied, keeping small local engines responsive.

@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, Ipv4Addr, UdpSocket},
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -32,11 +32,20 @@ struct DesktopState {
 
 struct RunningService {
     endpoint: String,
+    lan_endpoint: Option<String>,
     lan_access: bool,
     running: Arc<AtomicBool>,
     shutdown: oneshot::Sender<()>,
     join: thread::JoinHandle<()>,
     metrics: GatewayMetrics,
+}
+
+struct CurrentService {
+    server: String,
+    endpoint: Option<String>,
+    lan_endpoint: Option<String>,
+    lan_access: bool,
+    metrics: Option<DesktopMetrics>,
 }
 
 enum ManagedEngine {
@@ -48,6 +57,7 @@ enum ManagedEngine {
 struct DesktopStatus {
     server: String,
     endpoint: Option<String>,
+    lan_endpoint: Option<String>,
     lan_access: bool,
     installed_models: usize,
     models: Vec<DesktopModel>,
@@ -216,16 +226,17 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
         .map_err(|error| error.to_string())?;
     let settings = SettingsStore::open(forgeserve_core::default_settings_path())
         .map_err(|error| error.to_string())?;
-    let (server, endpoint, lan_access, metrics) = current_service(&state)?;
+    let service = current_service(&state)?;
     Ok(DesktopStatus {
-        server,
-        endpoint,
-        lan_access,
+        server: service.server,
+        endpoint: service.endpoint,
+        lan_endpoint: service.lan_endpoint,
+        lan_access: service.lan_access,
         installed_models: registry.models().len(),
         models: registry.models().iter().map(desktop_model).collect(),
         hardware: desktop_hardware(),
         settings: desktop_settings(settings.settings()),
-        metrics,
+        metrics: service.metrics,
     })
 }
 
@@ -254,7 +265,7 @@ fn import_model(path: String) -> Result<DesktopModel, String> {
 
 #[tauri::command]
 fn remove_model(state: tauri::State<'_, DesktopState>, id: String) -> Result<DesktopModel, String> {
-    if current_service(&state)?.0 == "running" {
+    if current_service(&state)?.server == "running" {
         return Err("stop the local service before removing a model registration".to_owned());
     }
     let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
@@ -268,7 +279,7 @@ fn delete_model_files(
     state: tauri::State<'_, DesktopState>,
     id: String,
 ) -> Result<DesktopModel, String> {
-    if current_service(&state)?.0 == "running" {
+    if current_service(&state)?.server == "running" {
         return Err("stop the local service before deleting model files".to_owned());
     }
     let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
@@ -545,6 +556,9 @@ fn start_service(
     let metrics = GatewayMetrics::default();
     let metrics_in_thread = metrics.clone();
     let endpoint = format!("http://127.0.0.1:{GATEWAY_PORT}");
+    let lan_endpoint = allow_lan
+        .then(|| discover_lan_endpoint(GATEWAY_PORT))
+        .flatten();
     let join = thread::spawn(move || {
         let _engine_address = match &engine {
             ManagedEngine::LlamaCpp(process) => process.address(),
@@ -567,6 +581,7 @@ fn start_service(
         .map_err(|_| "service state is unavailable")?;
     *service = Some(RunningService {
         endpoint: endpoint.clone(),
+        lan_endpoint,
         lan_access: allow_lan,
         running,
         shutdown,
@@ -598,26 +613,45 @@ fn stop_service(state: tauri::State<'_, DesktopState>) -> Result<(), String> {
     Ok(())
 }
 
-fn current_service(
-    state: &DesktopState,
-) -> Result<(String, Option<String>, bool, Option<DesktopMetrics>), String> {
+fn current_service(state: &DesktopState) -> Result<CurrentService, String> {
     let mut service = state
         .service
         .lock()
         .map_err(|_| "service state is unavailable")?;
     let Some(running) = service.as_ref() else {
-        return Ok(("stopped".to_owned(), None, false, None));
+        return Ok(CurrentService {
+            server: "stopped".to_owned(),
+            endpoint: None,
+            lan_endpoint: None,
+            lan_access: false,
+            metrics: None,
+        });
     };
     if !running.running.load(Ordering::SeqCst) {
         service.take();
-        return Ok(("stopped".to_owned(), None, false, None));
+        return Ok(CurrentService {
+            server: "stopped".to_owned(),
+            endpoint: None,
+            lan_endpoint: None,
+            lan_access: false,
+            metrics: None,
+        });
     }
-    Ok((
-        "running".to_owned(),
-        Some(running.endpoint.clone()),
-        running.lan_access,
-        Some(desktop_metrics(running.metrics.snapshot())),
-    ))
+    Ok(CurrentService {
+        server: "running".to_owned(),
+        endpoint: Some(running.endpoint.clone()),
+        lan_endpoint: running.lan_endpoint.clone(),
+        lan_access: running.lan_access,
+        metrics: Some(desktop_metrics(running.metrics.snapshot())),
+    })
+}
+
+fn discover_lan_endpoint(port: u16) -> Option<String> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 80)).ok()?;
+    let address = socket.local_addr().ok()?;
+    (!address.ip().is_loopback() && !address.ip().is_unspecified())
+        .then(|| format!("http://{}:{port}", address.ip()))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -646,4 +680,17 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::discover_lan_endpoint;
+
+    #[test]
+    fn lan_endpoint_discovery_never_returns_a_loopback_address() {
+        if let Some(endpoint) = discover_lan_endpoint(9931) {
+            assert!(!endpoint.contains("127.0.0.1"));
+            assert!(endpoint.ends_with(":9931"));
+        }
+    }
 }
