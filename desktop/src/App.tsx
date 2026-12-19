@@ -74,8 +74,9 @@ type ServiceStart = {
 type BenchmarkReport = {
   engine: string;
   model_id: string;
-  runs: { run: number; elapsed_ms: number; response_bytes: number }[];
+  runs: { run: number; elapsed_ms: number; response_bytes: number; completion_tokens: number | null; tokens_per_second: number | null }[];
   median_elapsed_ms: number;
+  median_tokens_per_second: number | null;
   warmup_runs: number;
 };
 
@@ -631,13 +632,14 @@ function App() {
                   {benchmark ? (
                     <VStack gap={2}>
                       <Text as="p">Median response time: {benchmark.median_elapsed_ms.toFixed(1)} ms</Text>
+                      <Text as="p" color="secondary">{benchmark.median_tokens_per_second === null ? "Token throughput was not reported by this engine." : `Median output speed: ${benchmark.median_tokens_per_second.toFixed(1)} tokens/s`}</Text>
                       <List hasDividers edge="flush">
                         {benchmark.runs.map((sample) => (
                           <ListItem
                             key={sample.run}
                             itemKey={String(sample.run)}
                             label={`Run ${sample.run}`}
-                            description={`${sample.elapsed_ms.toFixed(1)} ms · ${sample.response_bytes} bytes`}
+                            description={`${sample.elapsed_ms.toFixed(1)} ms · ${sample.response_bytes} bytes${sample.tokens_per_second === null ? " · token usage unavailable" : ` · ${sample.tokens_per_second.toFixed(1)} tokens/s`}`}
                           />
                         ))}
                       </List>

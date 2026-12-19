@@ -485,3 +485,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - The desktop checks its managed engine socket when reporting service state and marks an unreachable engine as degraded while retaining the gateway metrics and endpoint context.
 - A degraded service must be stopped before it can be started again; ForgeServe does not automatically restart engines or download models.
+
+## Benchmark output throughput — 2026-12-19
+
+- Benchmarks now capture completion-token counts and output tokens per second when an engine includes OpenAI-style usage data in its response.
+- Missing usage data remains explicitly unavailable rather than being inferred from response bytes or text.

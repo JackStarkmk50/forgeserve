@@ -26,6 +26,8 @@ pub struct BenchmarkSample {
     pub run: usize,
     pub elapsed_ms: f64,
     pub response_bytes: usize,
+    pub completion_tokens: Option<u64>,
+    pub tokens_per_second: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -34,6 +36,7 @@ pub struct BenchmarkReport {
     pub model_id: String,
     pub runs: Vec<BenchmarkSample>,
     pub median_elapsed_ms: f64,
+    pub median_tokens_per_second: Option<f64>,
     pub warmup_runs: usize,
     pub cpu: Option<String>,
     pub logical_cpus: usize,
@@ -87,12 +90,19 @@ pub fn run(options: &BenchmarkOptions) -> Result<BenchmarkReport, String> {
         request(&client, &endpoint, &api_key, &options.model_id)?;
         let mut samples = Vec::with_capacity(options.runs);
         for run in 1..=options.runs {
-            let (elapsed_ms, response_bytes) =
+            let (elapsed_ms, response_bytes, completion_tokens) =
                 request(&client, &endpoint, &api_key, &options.model_id)?;
             samples.push(BenchmarkSample {
                 run,
                 elapsed_ms,
                 response_bytes,
+                completion_tokens,
+                tokens_per_second: completion_tokens.and_then(|tokens| {
+                    u32::try_from(tokens)
+                        .ok()
+                        .filter(|tokens| *tokens > 0)
+                        .map(|tokens| f64::from(tokens) / (elapsed_ms / 1_000.0))
+                }),
             });
         }
         let hardware = detect_hardware();
@@ -100,6 +110,7 @@ pub fn run(options: &BenchmarkOptions) -> Result<BenchmarkReport, String> {
             engine: options.engine.clone(),
             model_id: options.model_id.clone(),
             median_elapsed_ms: median_elapsed_ms(&samples),
+            median_tokens_per_second: median_tokens_per_second(&samples),
             runs: samples,
             warmup_runs: 1,
             cpu: hardware.cpu_name,
@@ -160,7 +171,7 @@ fn request(
     endpoint: &str,
     api_key: &str,
     model_id: &str,
-) -> Result<(f64, usize), String> {
+) -> Result<(f64, usize, Option<u64>), String> {
     let started = Instant::now();
     let response = client
         .post(endpoint)
@@ -181,7 +192,14 @@ fn request(
             String::from_utf8_lossy(&body)
         ));
     }
-    Ok((started.elapsed().as_secs_f64() * 1_000.0, body.len()))
+    let completion_tokens = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| value.pointer("/usage/completion_tokens")?.as_u64());
+    Ok((
+        started.elapsed().as_secs_f64() * 1_000.0,
+        body.len(),
+        completion_tokens,
+    ))
 }
 
 fn median_elapsed_ms(samples: &[BenchmarkSample]) -> f64 {
@@ -198,9 +216,26 @@ fn median_elapsed_ms(samples: &[BenchmarkSample]) -> f64 {
     }
 }
 
+fn median_tokens_per_second(samples: &[BenchmarkSample]) -> Option<f64> {
+    let mut throughput = samples
+        .iter()
+        .filter_map(|sample| sample.tokens_per_second)
+        .collect::<Vec<_>>();
+    if throughput.is_empty() {
+        return None;
+    }
+    throughput.sort_by(f64::total_cmp);
+    let middle = throughput.len() / 2;
+    Some(if throughput.len().is_multiple_of(2) {
+        f64::midpoint(throughput[middle - 1], throughput[middle])
+    } else {
+        throughput[middle]
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BenchmarkSample, median_elapsed_ms};
+    use super::{BenchmarkSample, median_elapsed_ms, median_tokens_per_second};
 
     #[test]
     fn calculates_even_sample_median() {
@@ -209,15 +244,49 @@ mod tests {
                 BenchmarkSample {
                     run: 1,
                     elapsed_ms: 4.0,
-                    response_bytes: 1
+                    response_bytes: 1,
+                    completion_tokens: None,
+                    tokens_per_second: None,
                 },
                 BenchmarkSample {
                     run: 2,
                     elapsed_ms: 2.0,
-                    response_bytes: 1
+                    response_bytes: 1,
+                    completion_tokens: None,
+                    tokens_per_second: None,
                 },
             ]),
             3.0
+        );
+    }
+
+    #[test]
+    fn calculates_throughput_median_from_reported_token_counts() {
+        assert_eq!(
+            median_tokens_per_second(&[
+                BenchmarkSample {
+                    run: 1,
+                    elapsed_ms: 100.0,
+                    response_bytes: 1,
+                    completion_tokens: Some(10),
+                    tokens_per_second: Some(100.0),
+                },
+                BenchmarkSample {
+                    run: 2,
+                    elapsed_ms: 100.0,
+                    response_bytes: 1,
+                    completion_tokens: None,
+                    tokens_per_second: None,
+                },
+                BenchmarkSample {
+                    run: 3,
+                    elapsed_ms: 100.0,
+                    response_bytes: 1,
+                    completion_tokens: Some(20),
+                    tokens_per_second: Some(200.0),
+                },
+            ]),
+            Some(150.0)
         );
     }
 }
