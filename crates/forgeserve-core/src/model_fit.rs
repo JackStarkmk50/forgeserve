@@ -92,15 +92,13 @@ mod tests {
             total_memory_bytes,
             available_memory_bytes,
             disks: Vec::new(),
-            gpus: vram
-                .map(|total_vram_bytes| {
-                    vec![GpuDevice {
-                        name: "Example GPU".to_owned(),
-                        total_vram_bytes,
-                        driver_version: None,
-                    }]
-                })
-                .unwrap_or_default(),
+            gpus: vram.map_or_default(|total_vram_bytes| {
+                vec![GpuDevice {
+                    name: "Example GPU".to_owned(),
+                    total_vram_bytes,
+                    driver_version: None,
+                }]
+            }),
         }
     }
 
