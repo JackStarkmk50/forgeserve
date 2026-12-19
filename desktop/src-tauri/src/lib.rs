@@ -425,6 +425,26 @@ async fn install_engine(
 }
 
 #[tauri::command]
+async fn install_engine_zip(
+    engine: String,
+    url: String,
+    checksum: String,
+    member: String,
+    path: String,
+) -> Result<EngineInspection, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let engine_kind = forgeserve_core::EngineDownloadKind::parse(&engine)
+            .ok_or_else(|| "select a supported engine before installing it".to_owned())?;
+        let result =
+            forgeserve_core::install_engine_from_zip(engine_kind, &url, &checksum, &member, &path)
+                .map_err(|error| error.to_string())?;
+        inspect_engine(engine, result.destination.display().to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn run_benchmark(
     model_id: String,
     engine: String,
@@ -700,6 +720,7 @@ pub fn run() {
             pause_transfer,
             resume_transfer,
             install_engine,
+            install_engine_zip,
             run_benchmark,
             inspect_engine,
             start_service,

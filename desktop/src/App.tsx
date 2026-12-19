@@ -121,6 +121,7 @@ function App() {
   const [isCheckingEngine, setIsCheckingEngine] = useState(false);
   const [engineDownloadUrl, setEngineDownloadUrl] = useState("");
   const [engineChecksum, setEngineChecksum] = useState("");
+  const [engineArchiveMember, setEngineArchiveMember] = useState("");
   const [isInstallingEngine, setIsInstallingEngine] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [removingModelId, setRemovingModelId] = useState("");
@@ -401,6 +402,21 @@ function App() {
     } finally {
       setIsInstallingEngine(false);
     }
+  }
+
+  async function installEngineZip() {
+    if (!enginePath.trim() || !engineDownloadUrl.trim() || !engineChecksum.trim() || !engineArchiveMember.trim()) return;
+    setIsInstallingEngine(true);
+    setError("");
+    try {
+      setEngine(await invoke<EngineInspection>("install_engine_zip", { engine: selectedEngine, url: engineDownloadUrl.trim(), checksum: engineChecksum.trim(), member: engineArchiveMember.trim(), path: enginePath.trim() }));
+      setEngineDownloadUrl("");
+      setEngineChecksum("");
+      setEngineArchiveMember("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not install the engine archive.");
+      setEngine(null);
+    } finally { setIsInstallingEngine(false); }
   }
 
   async function startService() {
@@ -716,6 +732,7 @@ function App() {
                         hasAutoCorrect={false}
                         hasSpellCheck={false}
                       />
+                      <TextInput label="ZIP member path" description="Required only when installing a ZIP archive; use the exact executable path inside it." value={engineArchiveMember} onChange={setEngineArchiveMember} placeholder="llama-server.exe" width="100%" isDisabled={isInstallingEngine || serviceIsActive} hasAutoCorrect={false} hasSpellCheck={false} />
                       <TextInput
                         label="Published SHA-256"
                         description="ForgeServe verifies this before it installs the engine."
@@ -735,6 +752,7 @@ function App() {
                           isLoading={isInstallingEngine}
                           isDisabled={!enginePath.trim() || !engineDownloadUrl.trim() || !engineChecksum.trim()}
                         />
+                        <Button label="Install selected ZIP member" variant="secondary" onClick={installEngineZip} isLoading={isInstallingEngine} isDisabled={!enginePath.trim() || !engineDownloadUrl.trim() || !engineChecksum.trim() || !engineArchiveMember.trim()} />
                       </HStack>
                     </FormLayout>
                   </form>
