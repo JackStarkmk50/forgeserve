@@ -521,7 +521,7 @@ function App() {
                       </Text>
                       <Heading level={2}>{status?.metrics?.active_requests ?? "—"}</Heading>
                       <Text as="p" color="secondary">
-                        {status?.metrics ? `${status.metrics.completed_requests} completed · ${status.metrics.rejected_requests} rejected at the concurrency limit` : "Available while the local service is running."}
+                        {status?.metrics ? `${status.metrics.queued_requests} queued · ${status.metrics.completed_requests} completed · ${status.metrics.rejected_requests} rejected` : "Available while the local service is running."}
                       </Text>
                     </VStack>
                   </Card>
