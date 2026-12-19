@@ -83,7 +83,7 @@ fn print_help() {
     );
     println!("  key generate  Generate an API key");
     println!(
-        "  serve --api-key <key> [--listen <ip:port>] [--allow-lan true] [--max-concurrent <count>] [--timeout-seconds <seconds>] [--backend <url> --backend-api-key <key>]"
+        "  serve --api-key <key> [--listen <ip:port>] [--allow-lan true] [--max-concurrent <count>] [--max-queued <count>] [--timeout-seconds <seconds>] [--backend <url> --backend-api-key <key>]"
     );
     println!(
         "  serve --api-key <key> --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--engine-port <port>]"
