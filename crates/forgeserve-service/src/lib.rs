@@ -783,6 +783,19 @@ mod tests {
         assert_eq!(metrics.snapshot().rejected_requests, 1);
     }
 
+    #[test]
+    fn queued_request_slot_is_bounded_and_released_on_drop() {
+        let metrics = GatewayMetrics::default();
+        let queued = metrics.try_queue(1).expect("queue slot");
+        assert_eq!(metrics.snapshot().queued_requests, 1);
+        assert!(metrics.try_queue(1).is_none());
+
+        drop(queued);
+
+        assert_eq!(metrics.snapshot().queued_requests, 0);
+        assert!(metrics.try_queue(1).is_some());
+    }
+
     #[tokio::test]
     async fn chat_is_not_faked_before_an_engine_is_ready() {
         let app = router(
