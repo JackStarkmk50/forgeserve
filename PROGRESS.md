@@ -463,7 +463,7 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 ## Gateway request admission metrics — 2026-12-19
 
-- Added authenticated `GET /v1/metrics` counters for active, completed, and concurrency-rejected chat requests.
+- Added authenticated `GET /v1/metrics` counters for active, queued, completed, and concurrency-rejected chat requests.
 - The desktop reads the same in-memory counters from its managed gateway; metrics contain no request content, credentials, or model data.
 
 ## Desktop LAN endpoint discovery — 2026-12-19
@@ -480,3 +480,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added an optional bounded queue for excess inference requests; its default remains zero for immediate overload rejection.
 - CLI and desktop expose the queue limit, and metrics now distinguish queued requests from active, completed, and rejected work.
+
+## Managed engine health visibility — 2026-12-19
+
+- The desktop checks its managed engine socket when reporting service state and marks an unreachable engine as degraded while retaining the gateway metrics and endpoint context.
+- A degraded service must be stopped before it can be started again; ForgeServe does not automatically restart engines or download models.

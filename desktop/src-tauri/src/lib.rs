@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    net::{IpAddr, Ipv4Addr, UdpSocket},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket},
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -34,6 +34,7 @@ struct RunningService {
     endpoint: String,
     lan_endpoint: Option<String>,
     lan_access: bool,
+    engine_address: SocketAddr,
     running: Arc<AtomicBool>,
     shutdown: oneshot::Sender<()>,
     join: thread::JoinHandle<()>,
@@ -569,6 +570,7 @@ fn start_service(
     let metrics = GatewayMetrics::default();
     let metrics_in_thread = metrics.clone();
     let endpoint = format!("http://127.0.0.1:{GATEWAY_PORT}");
+    let engine_address = SocketAddr::new(host, ENGINE_PORT);
     let lan_endpoint = allow_lan
         .then(|| discover_lan_endpoint(GATEWAY_PORT))
         .flatten();
@@ -596,6 +598,7 @@ fn start_service(
         endpoint: endpoint.clone(),
         lan_endpoint,
         lan_access: allow_lan,
+        engine_address,
         running,
         shutdown,
         join,
@@ -650,13 +653,23 @@ fn current_service(state: &DesktopState) -> Result<CurrentService, String> {
             metrics: None,
         });
     }
+    let engine_is_available = engine_is_reachable(running.engine_address);
     Ok(CurrentService {
-        server: "running".to_owned(),
+        server: if engine_is_available {
+            "running"
+        } else {
+            "degraded"
+        }
+        .to_owned(),
         endpoint: Some(running.endpoint.clone()),
         lan_endpoint: running.lan_endpoint.clone(),
         lan_access: running.lan_access,
         metrics: Some(desktop_metrics(running.metrics.snapshot())),
     })
+}
+
+fn engine_is_reachable(address: SocketAddr) -> bool {
+    TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok()
 }
 
 fn discover_lan_endpoint(port: u16) -> Option<String> {
@@ -698,7 +711,9 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::discover_lan_endpoint;
+    use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+
+    use super::{discover_lan_endpoint, engine_is_reachable};
 
     #[test]
     fn lan_endpoint_discovery_never_returns_a_loopback_address() {
@@ -706,5 +721,12 @@ mod tests {
             assert!(!endpoint.contains("127.0.0.1"));
             assert!(endpoint.ends_with(":9931"));
         }
+    }
+
+    #[test]
+    fn engine_health_check_accepts_a_listening_socket() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind test listener");
+        let address: SocketAddr = listener.local_addr().expect("read test listener address");
+        assert!(engine_is_reachable(address));
     }
 }

@@ -19,7 +19,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 
 type DesktopStatus = {
-  server: "stopped" | "running";
+  server: "stopped" | "running" | "degraded";
   endpoint: string | null;
   lan_endpoint: string | null;
   lan_access: boolean;
@@ -137,6 +137,7 @@ function App() {
   const [benchmarkRuns, setBenchmarkRuns] = useState(3);
   const [benchmark, setBenchmark] = useState<BenchmarkReport | null>(null);
   const [isBenchmarking, setIsBenchmarking] = useState(false);
+  const serviceIsActive = status?.server === "running" || status?.server === "degraded";
 
   async function refreshStatus() {
     setIsLoading(true);
@@ -480,11 +481,11 @@ function App() {
                         Local API
                       </Text>
                       <HStack gap={2} vAlign="center">
-                        <Heading level={2}>{status?.server === "running" ? "Running" : "Stopped"}</Heading>
-                        <Badge label={status?.server === "running" ? (status.lan_access ? "LAN access" : "Loopback") : "Offline"} variant={status?.server === "running" ? "success" : "neutral"} />
+                        <Heading level={2}>{status?.server === "degraded" ? "Engine unavailable" : status?.server === "running" ? "Running" : "Stopped"}</Heading>
+                        <Badge label={status?.server === "degraded" ? "Needs restart" : status?.server === "running" ? (status.lan_access ? "LAN access" : "Loopback") : "Offline"} variant={status?.server === "degraded" ? "warning" : status?.server === "running" ? "success" : "neutral"} />
                       </HStack>
                       <Text as="p" color="secondary">
-                        {status?.endpoint ?? "The desktop service is not running."}
+                        {status?.server === "degraded" ? "The gateway is still listening, but its managed engine is not reachable. Stop the service before starting it again." : status?.endpoint ?? "The desktop service is not running."}
                       </Text>
                       {status?.endpoint ? (
                         <Button
@@ -615,7 +616,7 @@ function App() {
                       isIntegerOnly
                       hasNumberSteppers
                       width="100%"
-                      isDisabled={isBenchmarking || status?.server === "running"}
+                      isDisabled={isBenchmarking || serviceIsActive}
                     />
                     <HStack gap={2} wrap="wrap">
                       <Button
@@ -623,7 +624,7 @@ function App() {
                         variant="secondary"
                         onClick={runBenchmark}
                         isLoading={isBenchmarking}
-                        isDisabled={status?.server === "running" || !selectedModelId.trim() || !engine?.launch_ready}
+                        isDisabled={serviceIsActive || !selectedModelId.trim() || !engine?.launch_ready}
                       />
                     </HStack>
                   </FormLayout>
@@ -658,7 +659,7 @@ function App() {
                       setSelectedEngine(value);
                       setEngine(null);
                     }}
-                    isDisabled={isCheckingEngine || isInstallingEngine || status?.server === "running"}
+                    isDisabled={isCheckingEngine || isInstallingEngine || serviceIsActive}
                   >
                     <SegmentedControlItem value="llama.cpp" label="llama.cpp" />
                     <SegmentedControlItem value="rusting-strata" label="RustingStrata" />
@@ -679,7 +680,7 @@ function App() {
                         }}
                         placeholder={selectedEngine === "llama.cpp" ? "C:\\Tools\\llama-server.exe" : "C:\\Tools\\rustingstrata.exe"}
                         width="100%"
-                        isDisabled={isCheckingEngine || isInstallingEngine || status?.server === "running"}
+                        isDisabled={isCheckingEngine || isInstallingEngine || serviceIsActive}
                         hasAutoCorrect={false}
                         hasSpellCheck={false}
                       />
@@ -709,7 +710,7 @@ function App() {
                         onChange={setEngineDownloadUrl}
                         placeholder="https://example.com/engine.exe"
                         width="100%"
-                        isDisabled={isInstallingEngine || status?.server === "running"}
+                        isDisabled={isInstallingEngine || serviceIsActive}
                         hasAutoCorrect={false}
                         hasSpellCheck={false}
                       />
@@ -720,7 +721,7 @@ function App() {
                         onChange={setEngineChecksum}
                         placeholder="64-character SHA-256"
                         width="100%"
-                        isDisabled={isInstallingEngine || status?.server === "running"}
+                        isDisabled={isInstallingEngine || serviceIsActive}
                         hasAutoCorrect={false}
                         hasSpellCheck={false}
                       />
@@ -996,7 +997,7 @@ function App() {
                                   void removeModel(model);
                                 }}
                                 isLoading={removingModelId === model.id}
-                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
+                                isDisabled={serviceIsActive || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
                               />
                               <Button
                                 label="Delete files"
@@ -1004,7 +1005,7 @@ function App() {
                                 onClick={() => {
                                   setModelPendingDeletion(model);
                                 }}
-                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
+                                isDisabled={serviceIsActive || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
                               />
                             </HStack>
                           }
@@ -1031,7 +1032,7 @@ function App() {
                       value={selectedModelId}
                       onChange={setSelectedModelId}
                       width="100%"
-                      isDisabled={status?.server === "running" || isStartingService}
+                      isDisabled={serviceIsActive || isStartingService}
                     />
                     <NumberInput
                       label="Maximum concurrent requests"
@@ -1043,9 +1044,9 @@ function App() {
                       isIntegerOnly
                       hasNumberSteppers
                       width="100%"
-                      isDisabled={status?.server === "running" || isStartingService}
+                      isDisabled={serviceIsActive || isStartingService}
                     />
-                    <NumberInput label="Maximum queued requests" description="Set 0 to reject excess requests immediately." min={0} step={1} value={maxQueuedRequests} onChange={setMaxQueuedRequests} isIntegerOnly hasNumberSteppers width="100%" isDisabled={status?.server === "running" || isStartingService} />
+                    <NumberInput label="Maximum queued requests" description="Set 0 to reject excess requests immediately." min={0} step={1} value={maxQueuedRequests} onChange={setMaxQueuedRequests} isIntegerOnly hasNumberSteppers width="100%" isDisabled={serviceIsActive || isStartingService} />
                     <NumberInput
                       label="Upstream timeout"
                       description="Time ForgeServe waits for the local engine before returning an error."
@@ -1057,14 +1058,14 @@ function App() {
                       isIntegerOnly
                       hasNumberSteppers
                       width="100%"
-                      isDisabled={status?.server === "running" || isStartingService}
+                      isDisabled={serviceIsActive || isStartingService}
                     />
                     <Switch
                       label="Allow LAN access"
                       description="Only enable this on a trusted network. Every client still needs the session API key."
                       value={lanAccess}
                       onChange={setLanAccess}
-                      isDisabled={status?.server === "running" || isStartingService}
+                      isDisabled={serviceIsActive || isStartingService}
                     />
                     {lanAccess ? (
                       <Text as="p" color="secondary">
@@ -1072,7 +1073,7 @@ function App() {
                       </Text>
                     ) : null}
                     <HStack gap={2} wrap="wrap">
-                      {status?.server === "running" ? (
+                      {serviceIsActive ? (
                         <Button label="Stop service" variant="secondary" onClick={stopService} isLoading={isStoppingService} />
                       ) : (
                         <Button
