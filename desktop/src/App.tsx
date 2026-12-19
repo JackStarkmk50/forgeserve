@@ -42,6 +42,7 @@ type DesktopSettings = {
 
 type DesktopMetrics = {
   active_requests: number;
+  active_clients: number;
   queued_requests: number;
   completed_requests: number;
   rejected_requests: number;
@@ -597,7 +598,7 @@ function App() {
                       </Text>
                       <Heading level={2}>{status?.metrics?.active_requests ?? "—"}</Heading>
                       <Text as="p" color="secondary">
-                        {status?.metrics ? `${status.metrics.queued_requests} queued · ${status.metrics.completed_requests} completed · ${status.metrics.rejected_requests} rejected` : "Available while the local service is running."}
+                        {status?.metrics ? `${status.metrics.active_clients} active clients · ${status.metrics.queued_requests} queued · ${status.metrics.completed_requests} completed · ${status.metrics.rejected_requests} rejected` : "Available while the local service is running."}
                       </Text>
                     </VStack>
                   </Card>

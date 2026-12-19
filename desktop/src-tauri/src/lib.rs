@@ -99,6 +99,7 @@ struct DesktopCompatibility {
 #[derive(Serialize)]
 struct DesktopMetrics {
     active_requests: usize,
+    active_clients: usize,
     completed_requests: u64,
     rejected_requests: u64,
     queued_requests: usize,
@@ -202,6 +203,7 @@ fn desktop_settings(settings: &forgeserve_core::UserSettings) -> DesktopSettings
 fn desktop_metrics(metrics: GatewayMetricsSnapshot) -> DesktopMetrics {
     DesktopMetrics {
         active_requests: metrics.active_requests,
+        active_clients: metrics.active_clients,
         completed_requests: metrics.completed_requests,
         rejected_requests: metrics.rejected_requests,
         queued_requests: metrics.queued_requests,

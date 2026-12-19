@@ -487,6 +487,7 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added authenticated `GET /v1/metrics` counters for active, queued, completed, and concurrency-rejected chat requests.
 - The desktop reads the same in-memory counters from its managed gateway; metrics contain no request content, credentials, or model data.
+- Metrics now also show distinct active client IP addresses for admitted chat requests, which the desktop presents as active clients rather than a persistent connection count.
 
 ## Desktop LAN endpoint discovery — 2026-12-19
 

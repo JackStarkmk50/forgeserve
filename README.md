@@ -55,7 +55,7 @@ The CLI handles Ctrl+C through graceful gateway shutdown; managed engine process
 
 Use `--max-queued <count>` to allow a bounded number of excess requests to wait for an inference slot; the default is zero, which retains immediate `429` responses.
 
-Authenticated callers can read `GET /v1/metrics` for the current active, queued, completed, and concurrency-rejected request counts. The desktop shows the same in-memory counters while its local service is running; no request content, prompt data, or credentials are recorded.
+Authenticated callers can read `GET /v1/metrics` for the current active clients, active and queued requests, completed requests, and concurrency-rejected request counts. Active clients means distinct client IP addresses with an admitted chat request in progress; it is not a persistent-session count. The desktop shows the same in-memory counters while its local service is running; no request content, prompt data, or credentials are recorded.
 
 Use managed mode only with a local, explicitly selected llama.cpp binary and a model already registered by ForgeServe. It starts the engine on loopback port `9932` by default with a private generated upstream key; no engine or model is downloaded. External-backend and managed-engine options are intentionally mutually exclusive.
 

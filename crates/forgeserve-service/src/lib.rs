@@ -1,20 +1,21 @@
 //! Authenticated HTTP gateway primitives for `ForgeServe`.
 
 use std::{
+    collections::HashMap,
     fmt,
     future::Future,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Body,
-    extract::State,
+    extract::{ConnectInfo, State},
     http::{Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -56,12 +57,14 @@ struct GatewayMetricsState {
     queued: AtomicUsize,
     completed: AtomicU64,
     rejected: AtomicU64,
+    active_clients: Mutex<HashMap<IpAddr, usize>>,
 }
 
 /// Counts collected while a local gateway is running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct GatewayMetricsSnapshot {
     pub active_requests: usize,
+    pub active_clients: usize,
     pub queued_requests: usize,
     pub completed_requests: u64,
     pub rejected_requests: u64,
@@ -73,17 +76,33 @@ impl GatewayMetrics {
     pub fn snapshot(&self) -> GatewayMetricsSnapshot {
         GatewayMetricsSnapshot {
             active_requests: self.state.active.load(Ordering::Relaxed),
+            active_clients: self
+                .state
+                .active_clients
+                .lock()
+                .map_or(0, |clients| clients.len()),
             queued_requests: self.state.queued.load(Ordering::Relaxed),
             completed_requests: self.state.completed.load(Ordering::Relaxed),
             rejected_requests: self.state.rejected.load(Ordering::Relaxed),
         }
     }
 
-    fn begin_request(&self, permit: tokio::sync::OwnedSemaphorePermit) -> ActiveRequest {
+    fn begin_request(
+        &self,
+        permit: tokio::sync::OwnedSemaphorePermit,
+        client: Option<SocketAddr>,
+    ) -> ActiveRequest {
         self.state.active.fetch_add(1, Ordering::Relaxed);
+        let client = client.map(|client| client.ip());
+        if let Some(client) = client
+            && let Ok(mut clients) = self.state.active_clients.lock()
+        {
+            *clients.entry(client).or_default() += 1;
+        }
         ActiveRequest {
             metrics: self.clone(),
             permit,
+            client,
         }
     }
 
@@ -117,6 +136,7 @@ impl Drop for QueuedRequest {
 struct ActiveRequest {
     metrics: GatewayMetrics,
     permit: tokio::sync::OwnedSemaphorePermit,
+    client: Option<IpAddr>,
 }
 
 impl Drop for ActiveRequest {
@@ -124,6 +144,15 @@ impl Drop for ActiveRequest {
         let _ = &self.permit;
         self.metrics.state.active.fetch_sub(1, Ordering::Relaxed);
         self.metrics.state.completed.fetch_add(1, Ordering::Relaxed);
+        if let Some(client) = self.client
+            && let Ok(mut clients) = self.metrics.state.active_clients.lock()
+            && let Some(count) = clients.get_mut(&client)
+        {
+            *count -= 1;
+            if *count == 0 {
+                clients.remove(&client);
+            }
+        }
     }
 }
 
@@ -390,7 +419,12 @@ pub async fn serve_with_metrics(
     models: Vec<ModelRecord>,
     metrics: GatewayMetrics,
 ) -> Result<(), std::io::Error> {
-    axum::serve(listener, router_with_metrics(config, models, metrics)).await
+    axum::serve(
+        listener,
+        router_with_metrics(config, models, metrics)
+            .into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 /// Serves the gateway until the supplied shutdown future completes.
@@ -432,9 +466,13 @@ pub async fn serve_until_with_metrics<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    axum::serve(listener, router_with_metrics(config, models, metrics))
-        .with_graceful_shutdown(shutdown)
-        .await
+    axum::serve(
+        listener,
+        router_with_metrics(config, models, metrics)
+            .into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
 }
 
 /// Parses a listener address and requires an explicit LAN opt-in for non-loopback exposure.
@@ -493,6 +531,7 @@ async fn metrics_endpoint(State(state): State<Arc<GatewayState>>) -> Json<Gatewa
 
 async fn chat_completions(
     State(state): State<Arc<GatewayState>>,
+    client: Option<Extension<ConnectInfo<SocketAddr>>>,
     Json(payload): Json<Value>,
 ) -> Response {
     let Some(backend) = &state.backend else {
@@ -512,7 +551,9 @@ async fn chat_completions(
             Err(_) => return unavailable(),
         }
     };
-    let active_request = state.metrics.begin_request(permit);
+    let active_request = state
+        .metrics
+        .begin_request(permit, client.map(|Extension(ConnectInfo(client))| client));
     let Ok(url) = backend.join("v1/chat/completions") else {
         return bad_gateway();
     };
@@ -772,7 +813,7 @@ mod tests {
         let permit = Arc::clone(&semaphore)
             .try_acquire_owned()
             .expect("available permit");
-        let active = metrics.begin_request(permit);
+        let active = metrics.begin_request(permit, None);
         assert_eq!(metrics.snapshot().active_requests, 1);
 
         metrics.reject_request();
@@ -781,6 +822,30 @@ mod tests {
         assert_eq!(metrics.snapshot().active_requests, 0);
         assert_eq!(metrics.snapshot().completed_requests, 1);
         assert_eq!(metrics.snapshot().rejected_requests, 1);
+    }
+
+    #[tokio::test]
+    async fn metrics_count_distinct_active_client_addresses() {
+        let metrics = GatewayMetrics::default();
+        let semaphore = Arc::new(Semaphore::new(2));
+        let first = metrics.begin_request(
+            Arc::clone(&semaphore)
+                .try_acquire_owned()
+                .expect("first permit"),
+            Some("127.0.0.1:40001".parse().expect("first address")),
+        );
+        let second = metrics.begin_request(
+            Arc::clone(&semaphore)
+                .try_acquire_owned()
+                .expect("second permit"),
+            Some("127.0.0.1:40002".parse().expect("second address")),
+        );
+        assert_eq!(metrics.snapshot().active_clients, 1);
+
+        drop(first);
+        assert_eq!(metrics.snapshot().active_clients, 1);
+        drop(second);
+        assert_eq!(metrics.snapshot().active_clients, 0);
     }
 
     #[test]
