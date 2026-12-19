@@ -513,3 +513,15 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Benchmarks now capture completion-token counts and output tokens per second when an engine includes OpenAI-style usage data in its response.
 - Missing usage data remains explicitly unavailable rather than being inferred from response bytes or text.
+
+## Local Ollama model discovery — 2026-12-19
+
+- The desktop can explicitly scan the local Ollama catalog and identify entries that expose a direct GGUF source file.
+- A selected source can be registered for ForgeServe's own local engines without copying, downloading, starting, or deleting the Ollama-managed file.
+- Externally managed registrations remain removable from ForgeServe but cannot be deleted through ForgeServe.
+
+## Per-model capacity assessment — 2026-12-19
+
+- Registered models now show conservative minimum and recommended RAM estimates derived from their quantized file size, plus GPU-memory fit when a GPU is detected.
+- The assessment distinguishes available-now memory, constrained capacity, and insufficient total capacity.
+- It is deliberately not a speed prediction; measured latency and output throughput remain available only after an explicit local benchmark.
