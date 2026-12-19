@@ -91,17 +91,26 @@ impl GatewayMetrics {
         self.state.rejected.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn try_queue(&self, limit: usize) -> bool {
+    fn try_queue(&self, limit: usize) -> Option<QueuedRequest> {
         self.state
             .queued
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |queued| {
                 (queued < limit).then_some(queued + 1)
             })
             .is_ok()
+            .then(|| QueuedRequest {
+                metrics: self.clone(),
+            })
     }
+}
 
-    fn leave_queue(&self) {
-        self.state.queued.fetch_sub(1, Ordering::Relaxed);
+struct QueuedRequest {
+    metrics: GatewayMetrics,
+}
+
+impl Drop for QueuedRequest {
+    fn drop(&mut self) {
+        self.metrics.state.queued.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -489,19 +498,18 @@ async fn chat_completions(
     let Some(backend) = &state.backend else {
         return unavailable();
     };
-    let permit = match Arc::clone(&state.requests).try_acquire_owned() {
-        Ok(permit) => permit,
-        Err(_) if state.metrics.try_queue(state.max_queued_requests) => {
-            let permit = Arc::clone(&state.requests).acquire_owned().await;
-            state.metrics.leave_queue();
-            match permit {
-                Ok(permit) => permit,
-                Err(_) => return unavailable(),
-            }
-        }
-        Err(_) => {
+    let permit = if let Ok(permit) = Arc::clone(&state.requests).try_acquire_owned() {
+        permit
+    } else {
+        let Some(queued_request) = state.metrics.try_queue(state.max_queued_requests) else {
             state.metrics.reject_request();
             return too_many_requests();
+        };
+        let permit = Arc::clone(&state.requests).acquire_owned().await;
+        drop(queued_request);
+        match permit {
+            Ok(permit) => permit,
+            Err(_) => return unavailable(),
         }
     };
     let active_request = state.metrics.begin_request(permit);
