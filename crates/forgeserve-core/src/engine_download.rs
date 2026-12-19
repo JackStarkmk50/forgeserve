@@ -41,6 +41,9 @@ pub enum EngineInstallError {
     InvalidChecksum,
     InvalidDestination(PathBuf),
     DestinationExists(PathBuf),
+    InvalidArchiveMember,
+    ArchiveMemberNotFound(String),
+    Archive(String),
     Http(reqwest::Error),
     UnexpectedStatus(reqwest::StatusCode),
     ChecksumMismatch { expected: String, actual: String },
@@ -69,6 +72,13 @@ impl std::fmt::Display for EngineInstallError {
                     path.display()
                 )
             }
+            Self::InvalidArchiveMember => {
+                write!(formatter, "archive member must be a relative file path")
+            }
+            Self::ArchiveMemberNotFound(member) => {
+                write!(formatter, "archive member was not found: {member}")
+            }
+            Self::Archive(detail) => write!(formatter, "invalid engine archive: {detail}"),
             Self::Http(error) => write!(formatter, "engine download request failed: {error}"),
             Self::UnexpectedStatus(status) => {
                 write!(formatter, "engine download returned HTTP {status}")
@@ -150,7 +160,7 @@ pub fn install_engine_binary(
         }
         output.write_all(&buffer[..read])?;
         hasher.update(&buffer[..read]);
-        bytes += read as u64;
+        bytes += u64::try_from(read).map_err(|_| EngineInstallError::InvalidArchiveMember)?;
     }
     output.flush()?;
     output.sync_all()?;
@@ -173,6 +183,114 @@ pub fn install_engine_binary(
         bytes,
         sha256: actual_sha256,
     })
+}
+
+/// Downloads a selected ZIP archive, verifies its digest, then installs one selected executable.
+///
+/// The archive member is never inferred. The destination is never overwritten, and no archive is
+/// extracted until its full SHA-256 digest matches the user-provided value.
+///
+/// # Errors
+///
+/// Returns an error when the archive, selected member, checksum, or extracted engine validation
+/// fails.
+pub fn install_engine_from_zip(
+    kind: EngineDownloadKind,
+    url: &str,
+    expected_sha256: &str,
+    archive_member: &str,
+    destination: impl AsRef<Path>,
+) -> Result<EngineInstallResult, EngineInstallError> {
+    let expected_sha256 = normalized_checksum(expected_sha256)?;
+    let destination = destination.as_ref().to_path_buf();
+    let parent = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| EngineInstallError::InvalidDestination(destination.clone()))?;
+    if destination.exists() {
+        return Err(EngineInstallError::DestinationExists(destination));
+    }
+    if archive_member.trim().is_empty()
+        || Path::new(archive_member).is_absolute()
+        || Path::new(archive_member)
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(EngineInstallError::InvalidArchiveMember);
+    }
+    fs::create_dir_all(parent)?;
+    let archive = destination.with_extension("zip.download");
+    let bytes = download_verified(url, &expected_sha256, &archive)?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(&archive)?)
+        .map_err(|error| EngineInstallError::Archive(error.to_string()))?;
+    let mut member = zip
+        .by_name(archive_member)
+        .map_err(|_| EngineInstallError::ArchiveMemberNotFound(archive_member.to_owned()))?;
+    if member.is_dir() {
+        return Err(EngineInstallError::InvalidArchiveMember);
+    }
+    let staged = staged_path(&destination);
+    let mut output = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(&staged)?;
+    std::io::copy(&mut member, &mut output)?;
+    output.flush()?;
+    output.sync_all()?;
+    #[cfg(unix)]
+    make_executable(&staged)?;
+    #[cfg(not(unix))]
+    make_executable(&staged);
+    validate_downloaded_engine(kind, &staged)?;
+    fs::rename(&staged, &destination)?;
+    fs::remove_file(&archive)?;
+    Ok(EngineInstallResult {
+        destination,
+        bytes,
+        sha256: expected_sha256,
+    })
+}
+
+fn download_verified(
+    url: &str,
+    expected_sha256: &str,
+    staged: &Path,
+) -> Result<u64, EngineInstallError> {
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("ForgeServe/0.1")
+        .build()?;
+    let mut response = client.get(url).send()?;
+    if !response.status().is_success() {
+        return Err(EngineInstallError::UnexpectedStatus(response.status()));
+    }
+    let mut output = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(staged)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    let mut bytes = 0_u64;
+    loop {
+        let read = response.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        output.write_all(&buffer[..read])?;
+        hasher.update(&buffer[..read]);
+        bytes += u64::try_from(read).map_err(|_| EngineInstallError::InvalidArchiveMember)?;
+    }
+    output.flush()?;
+    output.sync_all()?;
+    let actual_sha256 = format!("{:x}", hasher.finalize());
+    if actual_sha256 != expected_sha256 {
+        return Err(EngineInstallError::ChecksumMismatch {
+            expected: expected_sha256.to_owned(),
+            actual: actual_sha256,
+        });
+    }
+    Ok(bytes)
 }
 
 fn normalized_checksum(checksum: &str) -> Result<String, EngineInstallError> {

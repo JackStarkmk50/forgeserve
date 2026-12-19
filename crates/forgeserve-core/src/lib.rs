@@ -16,6 +16,7 @@ pub use catalog::{
 };
 pub use engine_download::{
     EngineDownloadKind, EngineInstallError, EngineInstallResult, install_engine_binary,
+    install_engine_from_zip,
 };
 pub use engines::{
     LlamaCapabilities, LlamaCapability, LlamaCppAdapter, LlamaError, LlamaInstallation,

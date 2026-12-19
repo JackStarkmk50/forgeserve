@@ -10,7 +10,7 @@ use forgeserve_core::{
     LlamaProcess, ModelRecord, ModelRegistry, RustingStrataAdapter, RustingStrataLaunchPlan,
     RustingStrataProcess, StatusSnapshot, default_registry_path, detect_hardware,
     discover_huggingface_repository, download_model, download_model_artifact,
-    install_engine_binary,
+    install_engine_binary, install_engine_from_zip,
 };
 use forgeserve_service::{GatewayConfig, gateway_address, generate_api_key, serve_until};
 
@@ -37,6 +37,11 @@ fn main() -> ExitCode {
             if group == "engine" && command == "install" =>
         {
             install_engine(engine, url, checksum, path)
+        }
+        [group, command, engine, url, checksum, member, path]
+            if group == "engine" && command == "install-zip" =>
+        {
+            install_engine_zip(engine, url, checksum, member, path)
         }
         [group, command] if group == "key" && command == "generate" => generate_key(),
         [command, options @ ..] if command == "benchmark" => benchmark_command(options),
@@ -80,6 +85,9 @@ fn print_help() {
     println!("  engine inspect [engine] <path>  Check a local engine executable");
     println!(
         "  engine install <engine> <url> <sha256> <path>  Download and verify a selected engine binary"
+    );
+    println!(
+        "  engine install-zip <engine> <url> <sha256> <member> <path>  Download, verify, and extract one selected engine binary"
     );
     println!("  key generate  Generate an API key");
     println!(
@@ -236,6 +244,34 @@ fn install_engine(engine: &str, url: &str, checksum: &str, path: &str) -> ExitCo
                 result.destination.display()
             );
             println!("SHA-256: {}", result.sha256);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Engine installation failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn install_engine_zip(
+    engine: &str,
+    url: &str,
+    checksum: &str,
+    member: &str,
+    path: &str,
+) -> ExitCode {
+    let Some(engine) = EngineDownloadKind::parse(engine) else {
+        eprintln!("Unknown engine: {engine}");
+        return ExitCode::from(2);
+    };
+    match install_engine_from_zip(engine, url, checksum, member, path) {
+        Ok(result) => {
+            println!(
+                "Installed {} bytes to {}",
+                result.bytes,
+                result.destination.display()
+            );
+            println!("sha256: {}", result.sha256);
             ExitCode::SUCCESS
         }
         Err(error) => {
