@@ -67,6 +67,15 @@ type DesktopModel = {
   display_name: string;
   bytes: number;
   externally_managed: boolean;
+  fit: ModelFit;
+};
+
+type ModelFit = {
+  minimum_ram_bytes: number;
+  recommended_ram_bytes: number;
+  minimum_vram_bytes: number;
+  memory: string;
+  gpu: string | null;
 };
 
 type OllamaModel = {
@@ -1249,7 +1258,7 @@ function App() {
                           key={model.id}
                           itemKey={model.id}
                           label={model.display_name}
-                          description={`${model.id} · ${formatBytes(model.bytes)}${model.externally_managed ? " · files managed by another application" : ""}`}
+                          description={`${model.id} · ${formatBytes(model.bytes)} · RAM: ${model.fit.memory} (minimum ${formatBytes(model.fit.minimum_ram_bytes)}, recommended ${formatBytes(model.fit.recommended_ram_bytes)})${model.fit.gpu ? ` · GPU: ${model.fit.gpu} (minimum ${formatBytes(model.fit.minimum_vram_bytes)})` : " · GPU: not detected"}${model.externally_managed ? " · files managed by another application" : ""}`}
                           endContent={
                             <HStack gap={2} wrap="wrap">
                               <Button

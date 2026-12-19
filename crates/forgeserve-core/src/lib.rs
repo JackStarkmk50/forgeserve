@@ -10,6 +10,7 @@ mod engine_download;
 mod engine_releases;
 mod engines;
 mod hardware;
+mod model_fit;
 mod models;
 mod ollama;
 mod settings;
@@ -33,6 +34,7 @@ pub use engines::{
     RustingStrataLaunchPlan, RustingStrataProcess,
 };
 pub use hardware::{GpuDevice, HardwareSnapshot, StorageVolume, detect_hardware};
+pub use model_fit::{FitLevel, ModelFit, assess_model_fit};
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
 pub use ollama::{OllamaError, OllamaModel, discover_ollama_models};
 pub use settings::{

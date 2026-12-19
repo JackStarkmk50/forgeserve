@@ -12,9 +12,9 @@ use std::{
 
 use forgeserve_core::{
     Compatibility, CompatibilityRecord, CompatibilityStore, DownloadControl, EngineDownloadKind,
-    LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
+    HardwareSnapshot, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
     RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
-    discover_latest_engine_release, discover_ollama_models,
+    assess_model_fit, discover_latest_engine_release, discover_ollama_models,
 };
 use forgeserve_service::{
     GatewayConfig, GatewayMetrics, GatewayMetricsSnapshot, gateway_address, generate_api_key,
@@ -133,6 +133,16 @@ struct DesktopModel {
     display_name: String,
     bytes: u64,
     externally_managed: bool,
+    fit: DesktopModelFit,
+}
+
+#[derive(Serialize)]
+struct DesktopModelFit {
+    minimum_ram_bytes: u64,
+    recommended_ram_bytes: u64,
+    minimum_vram_bytes: u64,
+    memory: String,
+    gpu: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -186,12 +196,20 @@ struct ServiceStart {
     api_key: String,
 }
 
-fn desktop_model(model: &ModelRecord) -> DesktopModel {
+fn desktop_model(model: &ModelRecord, hardware: &HardwareSnapshot) -> DesktopModel {
+    let fit = assess_model_fit(model.bytes, hardware);
     DesktopModel {
         id: model.id.clone(),
         display_name: model.display_name.clone(),
         bytes: model.bytes,
         externally_managed: model.externally_managed,
+        fit: DesktopModelFit {
+            minimum_ram_bytes: fit.minimum_ram_bytes,
+            recommended_ram_bytes: fit.recommended_ram_bytes,
+            minimum_vram_bytes: fit.minimum_vram_bytes,
+            memory: fit.memory.label().to_owned(),
+            gpu: fit.gpu.map(|level| level.label().to_owned()),
+        },
     }
 }
 
@@ -225,9 +243,9 @@ fn desktop_repository(repository: forgeserve_core::ModelRepository) -> DesktopRe
         revision: repository.revision,
         artifacts: repository
             .artifacts
-            .into_iter()
+            .iter()
             .map(|artifact| DesktopRemoteArtifact {
-                id: artifact.id,
+                id: artifact.id.clone(),
                 files: artifact.files.len(),
                 bytes: artifact.bytes,
             })
@@ -235,24 +253,23 @@ fn desktop_repository(repository: forgeserve_core::ModelRepository) -> DesktopRe
     }
 }
 
-fn desktop_hardware() -> DesktopHardware {
-    let hardware = forgeserve_core::detect_hardware();
+fn desktop_hardware(hardware: &HardwareSnapshot) -> DesktopHardware {
     DesktopHardware {
         total_memory_bytes: hardware.total_memory_bytes,
         available_memory_bytes: hardware.available_memory_bytes,
         available_storage_bytes: hardware
             .disks
-            .into_iter()
+            .iter()
             .map(|disk| disk.available_bytes)
             .max()
             .unwrap_or(0),
         gpus: hardware
             .gpus
-            .into_iter()
+            .iter()
             .map(|gpu| DesktopGpu {
-                name: gpu.name,
+                name: gpu.name.clone(),
                 total_vram_bytes: gpu.total_vram_bytes,
-                driver_version: gpu.driver_version,
+                driver_version: gpu.driver_version.clone(),
             })
             .collect(),
     }
@@ -296,14 +313,19 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
     let service = current_service(&state)?;
     let compatibility = CompatibilityStore::open(forgeserve_core::default_compatibility_path())
         .map_err(|error| error.to_string())?;
+    let hardware = forgeserve_core::detect_hardware();
     Ok(DesktopStatus {
         server: service.server,
         endpoint: service.endpoint,
         lan_endpoint: service.lan_endpoint,
         lan_access: service.lan_access,
         installed_models: registry.models().len(),
-        models: registry.models().iter().map(desktop_model).collect(),
-        hardware: desktop_hardware(),
+        models: registry
+            .models()
+            .iter()
+            .map(|model| desktop_model(model, &hardware))
+            .collect(),
+        hardware: desktop_hardware(&hardware),
         settings: desktop_settings(settings.settings()),
         metrics: service.metrics,
         engine_diagnostic: service.engine_diagnostic,
@@ -349,7 +371,8 @@ fn import_model(path: String) -> Result<DesktopModel, String> {
     let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
         .map_err(|error| error.to_string())?;
     let model = registry.import(path).map_err(|error| error.to_string())?;
-    Ok(desktop_model(model))
+    let hardware = forgeserve_core::detect_hardware();
+    Ok(desktop_model(model, &hardware))
 }
 
 #[tauri::command]
@@ -388,7 +411,7 @@ async fn import_ollama_model(name: String) -> Result<DesktopModel, String> {
             .map_err(|error| error.to_string())?;
         registry
             .import_external(source, format!("{} (Ollama)", model.name))
-            .map(desktop_model)
+            .map(|model| desktop_model(model, &forgeserve_core::detect_hardware()))
             .map_err(|error| error.to_string())
     })
     .await
@@ -400,7 +423,7 @@ fn verify_model(id: String) -> Result<DesktopModel, String> {
     let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
         .map_err(|error| error.to_string())?;
     let model = registry.verify(&id).map_err(|error| error.to_string())?;
-    Ok(desktop_model(&model))
+    Ok(desktop_model(&model, &forgeserve_core::detect_hardware()))
 }
 
 #[tauri::command]
@@ -411,7 +434,7 @@ fn remove_model(state: tauri::State<'_, DesktopState>, id: String) -> Result<Des
     let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
         .map_err(|error| error.to_string())?;
     let model = registry.remove(&id).map_err(|error| error.to_string())?;
-    Ok(desktop_model(&model))
+    Ok(desktop_model(&model, &forgeserve_core::detect_hardware()))
 }
 
 #[tauri::command]
@@ -427,7 +450,7 @@ fn delete_model_files(
     let model = registry
         .delete_files(&id)
         .map_err(|error| error.to_string())?;
-    Ok(desktop_model(&model))
+    Ok(desktop_model(&model, &forgeserve_core::detect_hardware()))
 }
 
 #[tauri::command]
@@ -444,7 +467,7 @@ async fn download_and_import_model(
         let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
             .map_err(|error| error.to_string())?;
         let model = registry.import(path).map_err(|error| error.to_string())?;
-        Ok(desktop_model(model))
+        Ok(desktop_model(model, &forgeserve_core::detect_hardware()))
     })
     .await
     .map_err(|error| error.to_string())
@@ -499,7 +522,7 @@ async fn download_repository_artifact(
         let model = registry
             .import(result.destination.join(primary_name))
             .map_err(|error| error.to_string())?;
-        Ok(desktop_model(model))
+        Ok(desktop_model(model, &forgeserve_core::detect_hardware()))
     })
     .await
     .map_err(|error| error.to_string())
