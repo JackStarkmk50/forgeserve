@@ -11,6 +11,7 @@ cargo run -p forgeserve-cli -- doctor
 cargo run -p forgeserve-cli -- status
 cargo run -p forgeserve-cli -- engine list
 cargo run -p forgeserve-cli -- engine install llama.cpp <binary-url> <sha256> C:\\\\tools\\\\llama-server.exe
+cargo run -p forgeserve-cli -- engine install-zip llama.cpp <archive-url> <sha256> <member-path> C:\\\\tools\\\\llama-server.exe
 cargo run -p forgeserve-cli -- engine inspect C:\\tools\\llama-server.exe
 cargo run -p forgeserve-cli -- key generate
 cargo run -p forgeserve-cli -- serve --api-key <generated-key>
@@ -41,7 +42,7 @@ The desktop application can run the same local benchmark as the CLI against an e
 
 Pull requests and updates to `master` verify Rust formatting, linting, tests, and the production desktop frontend on Windows and Linux. Version tags create draft desktop releases for Windows, Linux, and macOS (Apple Silicon and Intel); publishing remains a deliberate review step.
 
-Engine inspection runs only the selected executable's version and help commands. Engine installation runs only when the user supplies a supported engine, direct binary URL, SHA-256, and new destination. It stages the binary, verifies its digest, checks the engine's required launch flags, and atomically installs it without overwriting an existing executable. Archive extraction and automatic engine updates are not implemented yet.
+Engine inspection runs only the selected executable's version and help commands. Engine installation runs only when the user supplies a supported engine, direct binary URL or ZIP archive URL, SHA-256, and new destination. ZIP installs also require the exact executable member path. ForgeServe verifies the archive before extraction, rejects unsafe member paths, checks required launch flags, and atomically installs without overwriting an existing executable. Automatic engine updates are not implemented.
 
 `serve` listens on `127.0.0.1:9931` by default and requires an explicit API key. Non-loopback listeners require `--allow-lan true`; use them only on a trusted network. When an engine has its own key, `--backend-api-key` forwards it only to the configured backend; callers still use the gateway key. `--max-concurrent` and `--timeout-seconds` tune the default one-request admission limit and 120-second upstream timeout; both values must be positive. Generated keys are printed once and are not stored.
 
