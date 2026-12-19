@@ -66,6 +66,13 @@ type DesktopModel = {
   id: string;
   display_name: string;
   bytes: number;
+  externally_managed: boolean;
+};
+
+type OllamaModel = {
+  name: string;
+  bytes: number;
+  can_register_directly: boolean;
 };
 
 type EngineInspection = {
@@ -126,6 +133,9 @@ function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [modelPath, setModelPath] = useState("");
   const [isImporting, setIsImporting] = useState(false);
+  const [ollamaModels, setOllamaModels] = useState<OllamaModel[]>([]);
+  const [isDiscoveringOllamaModels, setIsDiscoveringOllamaModels] = useState(false);
+  const [importingOllamaModel, setImportingOllamaModel] = useState("");
   const [modelUrl, setModelUrl] = useState("");
   const [downloadPath, setDownloadPath] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
@@ -234,6 +244,31 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not import this model.");
     } finally {
       setIsImporting(false);
+    }
+  }
+
+  async function discoverOllamaModels() {
+    setIsDiscoveringOllamaModels(true);
+    setError("");
+    try {
+      setOllamaModels(await invoke<OllamaModel[]>("discover_local_ollama_models"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not read the local Ollama model list.");
+    } finally {
+      setIsDiscoveringOllamaModels(false);
+    }
+  }
+
+  async function importOllamaModel(model: OllamaModel) {
+    setImportingOllamaModel(model.name);
+    setError("");
+    try {
+      await invoke<DesktopModel>("import_ollama_model", { name: model.name });
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not register this Ollama model.");
+    } finally {
+      setImportingOllamaModel("");
     }
   }
 
@@ -975,6 +1010,46 @@ function App() {
 
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
                 <VStack gap={3}>
+                  <Heading level={2}>Other local models</Heading>
+                  <Text as="p" color="secondary">
+                    Scan Ollama’s local catalog to find GGUF-backed models already on this computer. Registering a model keeps its files in place and never starts Ollama or downloads anything.
+                  </Text>
+                  <HStack gap={2} wrap="wrap">
+                    <Button
+                      label="Scan Ollama models"
+                      variant="secondary"
+                      onClick={discoverOllamaModels}
+                      isLoading={isDiscoveringOllamaModels}
+                    />
+                  </HStack>
+                  {ollamaModels.length ? (
+                    <List hasDividers edge="flush">
+                      {ollamaModels.map((model) => (
+                        <ListItem
+                          key={model.name}
+                          itemKey={model.name}
+                          label={model.name}
+                          description={`${formatBytes(model.bytes)} · ${model.can_register_directly ? "Direct GGUF candidate" : "Use its original GGUF release"}`}
+                          endContent={
+                            <Button
+                              label="Register for local engines"
+                              variant="secondary"
+                              onClick={() => {
+                                void importOllamaModel(model);
+                              }}
+                              isLoading={importingOllamaModel === model.name}
+                              isDisabled={!model.can_register_directly || Boolean(importingOllamaModel) || serviceIsActive}
+                            />
+                          }
+                        />
+                      ))}
+                    </List>
+                  ) : null}
+                </VStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
                   <Heading level={2}>Find GGUF files</Heading>
                   <Text as="p" color="secondary">
                     Paste a public Hugging Face repository URL or identifier to inspect its GGUF files and their advertised sizes. This only reads metadata.
@@ -1174,7 +1249,7 @@ function App() {
                           key={model.id}
                           itemKey={model.id}
                           label={model.display_name}
-                          description={`${model.id} · ${formatBytes(model.bytes)}`}
+                          description={`${model.id} · ${formatBytes(model.bytes)}${model.externally_managed ? " · files managed by another application" : ""}`}
                           endContent={
                             <HStack gap={2} wrap="wrap">
                               <Button
@@ -1204,14 +1279,16 @@ function App() {
                                 isLoading={removingModelId === model.id}
                                 isDisabled={serviceIsActive || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
                               />
-                              <Button
-                                label="Delete files"
-                                variant="destructive"
-                                onClick={() => {
-                                  setModelPendingDeletion(model);
-                                }}
-                                isDisabled={serviceIsActive || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
-                              />
+                              {!model.externally_managed ? (
+                                <Button
+                                  label="Delete files"
+                                  variant="destructive"
+                                  onClick={() => {
+                                    setModelPendingDeletion(model);
+                                  }}
+                                  isDisabled={serviceIsActive || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
+                                />
+                              ) : null}
                             </HStack>
                           }
                         />

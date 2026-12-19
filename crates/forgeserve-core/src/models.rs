@@ -17,6 +17,8 @@ pub struct ModelRecord {
     pub shard_paths: Vec<PathBuf>,
     pub bytes: u64,
     pub gguf_version: u32,
+    #[serde(default)]
+    pub externally_managed: bool,
 }
 
 /// Persistent registrations for models that already exist on disk.
@@ -37,6 +39,7 @@ pub enum ModelError {
     MissingShard(PathBuf),
     ModelChanged(PathBuf),
     ModelNotRegistered(String),
+    ExternalModelFiles(String),
 }
 
 impl std::fmt::Display for ModelError {
@@ -58,6 +61,10 @@ impl std::fmt::Display for ModelError {
                 write!(formatter, "model files changed: {}", path.display())
             }
             Self::ModelNotRegistered(id) => write!(formatter, "model is not registered: {id}"),
+            Self::ExternalModelFiles(id) => write!(
+                formatter,
+                "model files are managed by another application and cannot be deleted: {id}"
+            ),
         }
     }
 }
@@ -143,6 +150,49 @@ impl ModelRegistry {
             shard_paths,
             bytes,
             gguf_version,
+            externally_managed: false,
+        });
+        self.save()?;
+        self.models
+            .last()
+            .ok_or_else(|| ModelError::Io(std::io::Error::other("model record was not inserted")))
+    }
+
+    /// Registers an existing GGUF owned by another local application without copying it.
+    ///
+    /// The caller chooses the display name. Unlike regular imports, this accepts extensionless
+    /// GGUF blobs and keeps file deletion disabled in the registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file is absent, is not a valid GGUF, or the registry cannot be
+    /// persisted.
+    pub fn import_external(
+        &mut self,
+        source: impl AsRef<Path>,
+        display_name: impl Into<String>,
+    ) -> Result<&ModelRecord, ModelError> {
+        let source = source.as_ref().canonicalize()?;
+        if !source.is_file() {
+            return Err(ModelError::NotAFile(source));
+        }
+        let gguf_version = validate_gguf(&source)?;
+        if let Some(index) = self
+            .models
+            .iter()
+            .position(|model| model.primary_path == source)
+        {
+            return Ok(&self.models[index]);
+        }
+        let bytes = fs::metadata(&source)?.len();
+        self.models.push(ModelRecord {
+            id: model_id(&source),
+            display_name: display_name.into(),
+            primary_path: source.clone(),
+            shard_paths: vec![source],
+            bytes,
+            gguf_version,
+            externally_managed: true,
         });
         self.save()?;
         self.models
@@ -207,6 +257,9 @@ impl ModelRegistry {
             .position(|model| model.id == id)
             .ok_or_else(|| ModelError::ModelNotRegistered(id.to_owned()))?;
         let model = self.models[index].clone();
+        if model.externally_managed {
+            return Err(ModelError::ExternalModelFiles(model.id));
+        }
         let staged = stage_model_files(&model)?;
 
         let removed = self.models.remove(index);

@@ -11,6 +11,7 @@ mod engine_releases;
 mod engines;
 mod hardware;
 mod models;
+mod ollama;
 mod settings;
 mod transfers;
 
@@ -33,6 +34,7 @@ pub use engines::{
 };
 pub use hardware::{GpuDevice, HardwareSnapshot, StorageVolume, detect_hardware};
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
+pub use ollama::{OllamaError, OllamaModel, discover_ollama_models};
 pub use settings::{
     SettingsError, SettingsStore, UserSettings, application_data_directory, default_settings_path,
 };

@@ -14,7 +14,7 @@ use forgeserve_core::{
     Compatibility, CompatibilityRecord, CompatibilityStore, DownloadControl, EngineDownloadKind,
     LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
     RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
-    discover_latest_engine_release,
+    discover_latest_engine_release, discover_ollama_models,
 };
 use forgeserve_service::{
     GatewayConfig, GatewayMetrics, GatewayMetricsSnapshot, gateway_address, generate_api_key,
@@ -132,6 +132,14 @@ struct DesktopModel {
     id: String,
     display_name: String,
     bytes: u64,
+    externally_managed: bool,
+}
+
+#[derive(Serialize)]
+struct DesktopOllamaModel {
+    name: String,
+    bytes: u64,
+    can_register_directly: bool,
 }
 
 #[derive(Serialize)]
@@ -183,6 +191,7 @@ fn desktop_model(model: &ModelRecord) -> DesktopModel {
         id: model.id.clone(),
         display_name: model.display_name.clone(),
         bytes: model.bytes,
+        externally_managed: model.externally_managed,
     }
 }
 
@@ -341,6 +350,49 @@ fn import_model(path: String) -> Result<DesktopModel, String> {
         .map_err(|error| error.to_string())?;
     let model = registry.import(path).map_err(|error| error.to_string())?;
     Ok(desktop_model(model))
+}
+
+#[tauri::command]
+async fn discover_local_ollama_models() -> Result<Vec<DesktopOllamaModel>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        discover_ollama_models()
+            .map(|models| {
+                models
+                    .into_iter()
+                    .map(|model| DesktopOllamaModel {
+                        name: model.name,
+                        bytes: model.bytes,
+                        can_register_directly: model.source_path.is_some(),
+                    })
+                    .collect()
+            })
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn import_ollama_model(name: String) -> Result<DesktopModel, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let model = discover_ollama_models()
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .find(|model| model.name == name)
+            .ok_or_else(|| "the selected Ollama model was not found".to_owned())?;
+        let source = model.source_path.ok_or_else(|| {
+            "Ollama did not expose a direct GGUF file for this model; use its original GGUF release instead"
+                .to_owned()
+        })?;
+        let mut registry = ModelRegistry::open(forgeserve_core::default_registry_path())
+            .map_err(|error| error.to_string())?;
+        registry
+            .import_external(source, format!("{} (Ollama)", model.name))
+            .map(desktop_model)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -843,6 +895,8 @@ pub fn run() {
             set_model_directory,
             set_engine_preference,
             import_model,
+            discover_local_ollama_models,
+            import_ollama_model,
             verify_model,
             remove_model,
             delete_model_files,
