@@ -78,6 +78,8 @@ struct DesktopMetrics {
 #[derive(Serialize)]
 struct DesktopSettings {
     model_directory: Option<String>,
+    engine: Option<String>,
+    engine_path: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -143,6 +145,11 @@ fn desktop_settings(settings: &forgeserve_core::UserSettings) -> DesktopSettings
             .model_directory
             .as_ref()
             .map(|directory| directory.display().to_string()),
+        engine: settings.engine.clone(),
+        engine_path: settings
+            .engine_path
+            .as_ref()
+            .map(|path| path.display().to_string()),
     }
 }
 
@@ -256,6 +263,16 @@ fn set_model_directory(path: String) -> Result<DesktopSettings, String> {
         .set_model_directory(directory.map(std::path::Path::new))
         .map_err(|error| error.to_string())?;
     Ok(desktop_settings(settings))
+}
+
+#[tauri::command]
+fn set_engine_preference(engine: String, path: String) -> Result<DesktopSettings, String> {
+    let mut settings = SettingsStore::open(forgeserve_core::default_settings_path())
+        .map_err(|error| error.to_string())?;
+    let saved = settings
+        .set_engine(Some(&engine), Some(std::path::Path::new(path.trim())))
+        .map_err(|error| error.to_string())?;
+    Ok(desktop_settings(saved))
 }
 
 #[tauri::command]
@@ -709,6 +726,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             status,
             set_model_directory,
+            set_engine_preference,
             import_model,
             verify_model,
             remove_model,

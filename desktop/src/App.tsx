@@ -32,6 +32,8 @@ type DesktopStatus = {
 
 type DesktopSettings = {
   model_directory: string | null;
+  engine: string | null;
+  engine_path: string | null;
 };
 
 type DesktopMetrics = {
@@ -119,6 +121,7 @@ function App() {
   const [selectedEngine, setSelectedEngine] = useState("llama.cpp");
   const [engine, setEngine] = useState<EngineInspection | null>(null);
   const [isCheckingEngine, setIsCheckingEngine] = useState(false);
+  const [isSavingEngine, setIsSavingEngine] = useState(false);
   const [engineDownloadUrl, setEngineDownloadUrl] = useState("");
   const [engineChecksum, setEngineChecksum] = useState("");
   const [engineArchiveMember, setEngineArchiveMember] = useState("");
@@ -148,6 +151,8 @@ function App() {
       const nextStatus = await invoke<DesktopStatus>("status");
       setStatus(nextStatus);
       setModelDirectory(nextStatus.settings.model_directory ?? "");
+      setSelectedEngine((current) => current || nextStatus.settings.engine || "llama.cpp");
+      setEnginePath((current) => current || nextStatus.settings.engine_path || "");
       setSelectedModelId((current) => current || nextStatus.models[0]?.id || "");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not read local ForgeServe state.");
@@ -379,6 +384,18 @@ function App() {
     } finally {
       setIsCheckingEngine(false);
     }
+  }
+
+  async function saveEnginePreference() {
+    if (!enginePath.trim() || !engine?.launch_ready) return;
+    setIsSavingEngine(true);
+    setError("");
+    try {
+      await invoke("set_engine_preference", { engine: selectedEngine, path: enginePath.trim() });
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the selected engine.");
+    } finally { setIsSavingEngine(false); }
   }
 
   async function installEngine() {
@@ -710,6 +727,7 @@ function App() {
                           isLoading={isCheckingEngine}
                           isDisabled={!enginePath.trim()}
                         />
+                        <Button label="Save selected engine" variant="secondary" onClick={saveEnginePreference} isLoading={isSavingEngine} isDisabled={!engine?.launch_ready || !enginePath.trim() || serviceIsActive} />
                       </HStack>
                     </FormLayout>
                   </form>
