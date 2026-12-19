@@ -37,6 +37,7 @@ struct RunningService {
     lan_endpoint: Option<String>,
     lan_access: bool,
     engine_address: SocketAddr,
+    engine: Arc<Mutex<ManagedEngine>>,
     running: Arc<AtomicBool>,
     shutdown: oneshot::Sender<()>,
     join: thread::JoinHandle<()>,
@@ -49,11 +50,28 @@ struct CurrentService {
     lan_endpoint: Option<String>,
     lan_access: bool,
     metrics: Option<DesktopMetrics>,
+    engine_diagnostic: Option<String>,
 }
 
 enum ManagedEngine {
     LlamaCpp(LlamaProcess),
     RustingStrata(RustingStrataProcess),
+}
+
+impl ManagedEngine {
+    fn address(&self) -> SocketAddr {
+        match self {
+            Self::LlamaCpp(process) => process.address(),
+            Self::RustingStrata(process) => process.address(),
+        }
+    }
+
+    fn try_exit(&mut self) -> Result<Option<std::process::ExitStatus>, String> {
+        match self {
+            Self::LlamaCpp(process) => process.try_exit().map_err(|error| error.to_string()),
+            Self::RustingStrata(process) => process.try_exit().map_err(|error| error.to_string()),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -68,6 +86,7 @@ struct DesktopStatus {
     settings: DesktopSettings,
     metrics: Option<DesktopMetrics>,
     compatibility: Vec<DesktopCompatibility>,
+    engine_diagnostic: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -276,6 +295,7 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
         hardware: desktop_hardware(),
         settings: desktop_settings(settings.settings()),
         metrics: service.metrics,
+        engine_diagnostic: service.engine_diagnostic,
         compatibility: compatibility
             .records()
             .iter()
@@ -689,11 +709,10 @@ fn start_service(
     let lan_endpoint = allow_lan
         .then(|| discover_lan_endpoint(GATEWAY_PORT))
         .flatten();
+    let engine = Arc::new(Mutex::new(engine));
+    let engine_in_thread = Arc::clone(&engine);
     let join = thread::spawn(move || {
-        let _engine_address = match &engine {
-            ManagedEngine::LlamaCpp(process) => process.address(),
-            ManagedEngine::RustingStrata(process) => process.address(),
-        };
+        let _engine_address = engine_in_thread.lock().map(|engine| engine.address()).ok();
         let _ = runtime.block_on(serve_until_with_metrics(
             listener,
             config,
@@ -714,6 +733,7 @@ fn start_service(
         lan_endpoint,
         lan_access: allow_lan,
         engine_address,
+        engine,
         running,
         shutdown,
         join,
@@ -756,6 +776,7 @@ fn current_service(state: &DesktopState) -> Result<CurrentService, String> {
             lan_endpoint: None,
             lan_access: false,
             metrics: None,
+            engine_diagnostic: None,
         });
     };
     if !running.running.load(Ordering::SeqCst) {
@@ -766,9 +787,15 @@ fn current_service(state: &DesktopState) -> Result<CurrentService, String> {
             lan_endpoint: None,
             lan_access: false,
             metrics: None,
+            engine_diagnostic: None,
         });
     }
-    let engine_is_available = engine_is_reachable(running.engine_address);
+    let engine_exit = running
+        .engine
+        .lock()
+        .map_err(|_| "managed engine state is unavailable".to_owned())?
+        .try_exit()?;
+    let engine_is_available = engine_exit.is_none() && engine_is_reachable(running.engine_address);
     Ok(CurrentService {
         server: if engine_is_available {
             "running"
@@ -780,6 +807,13 @@ fn current_service(state: &DesktopState) -> Result<CurrentService, String> {
         lan_endpoint: running.lan_endpoint.clone(),
         lan_access: running.lan_access,
         metrics: Some(desktop_metrics(running.metrics.snapshot())),
+        engine_diagnostic: engine_exit
+            .map(|status| format!("Managed engine exited with {status}. Stop the service before starting it again."))
+            .or_else(|| {
+                (!engine_is_available).then(|| {
+                    "The managed engine is still running, but its local listener is unreachable. Stop the service before starting it again.".to_owned()
+                })
+            }),
     })
 }
 

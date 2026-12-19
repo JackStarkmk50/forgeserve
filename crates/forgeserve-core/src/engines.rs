@@ -479,6 +479,15 @@ impl RustingStrataProcess {
         Err(RustingStrataError::TimedOut(self.address))
     }
 
+    /// Returns the child exit status when it has already terminated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the operating system cannot inspect the child process.
+    pub fn try_exit(&mut self) -> Result<Option<std::process::ExitStatus>, RustingStrataError> {
+        self.child.try_wait().map_err(RustingStrataError::Stop)
+    }
+
     /// Stops the child process and waits for it to exit.
     ///
     /// # Errors

@@ -29,6 +29,7 @@ type DesktopStatus = {
   settings: DesktopSettings;
   metrics: DesktopMetrics | null;
   compatibility: DesktopCompatibility[];
+  engine_diagnostic: string | null;
 };
 
 type DesktopCompatibility = { engine: string; model_id: string; outcome: string };
@@ -559,7 +560,7 @@ function App() {
                         <Badge label={status?.server === "degraded" ? "Needs restart" : status?.server === "running" ? (status.lan_access ? "LAN access" : "Loopback") : "Offline"} variant={status?.server === "degraded" ? "warning" : status?.server === "running" ? "success" : "neutral"} />
                       </HStack>
                       <Text as="p" color="secondary">
-                        {status?.server === "degraded" ? "The gateway is still listening, but its managed engine is not reachable. Stop the service before starting it again." : status?.endpoint ?? "The desktop service is not running."}
+                        {status?.server === "degraded" ? status.engine_diagnostic ?? "The gateway is still listening, but its managed engine is not reachable. Stop the service before starting it again." : status?.endpoint ?? "The desktop service is not running."}
                       </Text>
                       {status?.endpoint ? (
                         <Button

@@ -421,6 +421,11 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Completion-token throughput remains available only when the selected engine returns usage information in its stream; unavailable metrics are reported as such rather than estimated.
 - Verified the path against the explicitly registered Qwen3-0.6B fixture and RustingStrata 1.8.6: one measured run produced a 1,509.7 ms first response byte, 3,943.3 ms total response, and 4.06 tokens/second. This is one local development observation only.
 
+## Managed engine exit diagnostics — 2026-12-19
+
+- The desktop now retains the supervised child handle and distinguishes an exited engine process from an engine that is still alive but has an unreachable listener.
+- A degraded service presents the exit status or listener diagnostic and still requires a deliberate stop and restart; ForgeServe does not restart engines automatically.
+
 ## NVIDIA hardware capacity — 2026-12-19
 
 - Added best-effort NVIDIA GPU, VRAM, and driver detection through the local nvidia-smi utility.
