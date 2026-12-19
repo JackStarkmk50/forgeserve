@@ -66,6 +66,14 @@ struct DesktopStatus {
     hardware: DesktopHardware,
     settings: DesktopSettings,
     metrics: Option<DesktopMetrics>,
+    compatibility: Vec<DesktopCompatibility>,
+}
+
+#[derive(Serialize)]
+struct DesktopCompatibility {
+    engine: String,
+    model_id: String,
+    outcome: String,
 }
 
 #[derive(Serialize)]
@@ -238,6 +246,8 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
     let settings = SettingsStore::open(forgeserve_core::default_settings_path())
         .map_err(|error| error.to_string())?;
     let service = current_service(&state)?;
+    let compatibility = CompatibilityStore::open(forgeserve_core::default_compatibility_path())
+        .map_err(|error| error.to_string())?;
     Ok(DesktopStatus {
         server: service.server,
         endpoint: service.endpoint,
@@ -248,6 +258,15 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
         hardware: desktop_hardware(),
         settings: desktop_settings(settings.settings()),
         metrics: service.metrics,
+        compatibility: compatibility
+            .records()
+            .iter()
+            .map(|record| DesktopCompatibility {
+                engine: record.engine.clone(),
+                model_id: record.model_id.clone(),
+                outcome: record.outcome.label().to_owned(),
+            })
+            .collect(),
     })
 }
 

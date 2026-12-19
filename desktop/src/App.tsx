@@ -28,7 +28,10 @@ type DesktopStatus = {
   hardware: DesktopHardware;
   settings: DesktopSettings;
   metrics: DesktopMetrics | null;
+  compatibility: DesktopCompatibility[];
 };
+
+type DesktopCompatibility = { engine: string; model_id: string; outcome: string };
 
 type DesktopSettings = {
   model_directory: string | null;
@@ -782,6 +785,11 @@ function App() {
                       </Text>
                     </HStack>
                   ) : null}
+                  {status?.compatibility.filter((record) => record.engine === selectedEngine).map((record) => (
+                    <Text key={`${record.engine}-${record.model_id}`} as="p" color="secondary">
+                      {record.model_id}: {record.outcome}
+                    </Text>
+                  ))}
                 </VStack>
               </Section>
 
