@@ -1,6 +1,15 @@
 //! Authenticated HTTP gateway primitives for `ForgeServe`.
 
-use std::{fmt, future::Future, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    fmt,
+    future::Future,
+    net::SocketAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
 use axum::{
     Json, Router,
@@ -33,6 +42,64 @@ pub fn generate_api_key() -> Result<String, getrandom::Error> {
         write!(&mut key, "{byte:02x}").expect("writing into a string cannot fail");
     }
     Ok(key)
+}
+
+/// A shareable, in-memory snapshot of gateway request admission.
+#[derive(Clone, Default)]
+pub struct GatewayMetrics {
+    state: Arc<GatewayMetricsState>,
+}
+
+#[derive(Default)]
+struct GatewayMetricsState {
+    active: AtomicUsize,
+    completed: AtomicU64,
+    rejected: AtomicU64,
+}
+
+/// Counts collected while a local gateway is running.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct GatewayMetricsSnapshot {
+    pub active_requests: usize,
+    pub completed_requests: u64,
+    pub rejected_requests: u64,
+}
+
+impl GatewayMetrics {
+    /// Returns the current request-admission counters.
+    #[must_use]
+    pub fn snapshot(&self) -> GatewayMetricsSnapshot {
+        GatewayMetricsSnapshot {
+            active_requests: self.state.active.load(Ordering::Relaxed),
+            completed_requests: self.state.completed.load(Ordering::Relaxed),
+            rejected_requests: self.state.rejected.load(Ordering::Relaxed),
+        }
+    }
+
+    fn begin_request(&self, permit: tokio::sync::OwnedSemaphorePermit) -> ActiveRequest {
+        self.state.active.fetch_add(1, Ordering::Relaxed);
+        ActiveRequest {
+            metrics: self.clone(),
+            permit,
+        }
+    }
+
+    fn reject_request(&self) {
+        self.state.rejected.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+struct ActiveRequest {
+    metrics: GatewayMetrics,
+    permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+impl Drop for ActiveRequest {
+    fn drop(&mut self) {
+        let _ = &self.permit;
+        self.metrics.state.active.fetch_sub(1, Ordering::Relaxed);
+        self.metrics.state.completed.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// Safe defaults for the local API gateway.
@@ -207,6 +274,7 @@ struct GatewayState {
     backend_api_key: Option<String>,
     client: reqwest::Client,
     requests: Arc<Semaphore>,
+    metrics: GatewayMetrics,
 }
 
 /// Builds a local API router. `/health` and `/ready` do not disclose model data; every `/v1`
@@ -217,6 +285,20 @@ struct GatewayState {
 /// Panics only if `reqwest` rejects the fixed client configuration constructed from a non-zero
 /// timeout that `GatewayConfig` has already validated.
 pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Router {
+    router_with_metrics(config, registered_models, GatewayMetrics::default())
+}
+
+/// Builds a local API router and updates the supplied request metrics.
+///
+/// # Panics
+///
+/// Panics only if `reqwest` rejects the fixed client configuration constructed from a non-zero
+/// timeout that `GatewayConfig` has already validated.
+pub fn router_with_metrics(
+    config: GatewayConfig,
+    registered_models: Vec<ModelRecord>,
+    metrics: GatewayMetrics,
+) -> Router {
     let request_limit = config.max_request_bytes;
     let state = Arc::new(GatewayState {
         api_key: config.api_key,
@@ -228,9 +310,11 @@ pub fn router(config: GatewayConfig, registered_models: Vec<ModelRecord>) -> Rou
             .build()
             .expect("fixed local gateway client configuration is valid"),
         requests: Arc::new(Semaphore::new(config.max_concurrent_requests)),
+        metrics,
     });
     let protected = Router::new()
         .route("/models", get(models))
+        .route("/metrics", get(metrics_endpoint))
         .route("/chat/completions", post(chat_completions))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -255,7 +339,21 @@ pub async fn serve(
     config: GatewayConfig,
     models: Vec<ModelRecord>,
 ) -> Result<(), std::io::Error> {
-    axum::serve(listener, router(config, models)).await
+    serve_with_metrics(listener, config, models, GatewayMetrics::default()).await
+}
+
+/// Serves the gateway on an already bound listener while updating the supplied metrics.
+///
+/// # Errors
+///
+/// Returns an error when the HTTP server cannot continue accepting requests.
+pub async fn serve_with_metrics(
+    listener: tokio::net::TcpListener,
+    config: GatewayConfig,
+    models: Vec<ModelRecord>,
+    metrics: GatewayMetrics,
+) -> Result<(), std::io::Error> {
+    axum::serve(listener, router_with_metrics(config, models, metrics)).await
 }
 
 /// Serves the gateway until the supplied shutdown future completes.
@@ -272,7 +370,32 @@ pub async fn serve_until<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    axum::serve(listener, router(config, models))
+    serve_until_with_metrics(
+        listener,
+        config,
+        models,
+        GatewayMetrics::default(),
+        shutdown,
+    )
+    .await
+}
+
+/// Serves the gateway until shutdown while updating the supplied metrics.
+///
+/// # Errors
+///
+/// Returns an error when the HTTP server cannot continue accepting requests.
+pub async fn serve_until_with_metrics<F>(
+    listener: tokio::net::TcpListener,
+    config: GatewayConfig,
+    models: Vec<ModelRecord>,
+    metrics: GatewayMetrics,
+    shutdown: F,
+) -> Result<(), std::io::Error>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    axum::serve(listener, router_with_metrics(config, models, metrics))
         .with_graceful_shutdown(shutdown)
         .await
 }
@@ -327,6 +450,10 @@ async fn models(State(state): State<Arc<GatewayState>>) -> Json<ModelList> {
     })
 }
 
+async fn metrics_endpoint(State(state): State<Arc<GatewayState>>) -> Json<GatewayMetricsSnapshot> {
+    Json(state.metrics.snapshot())
+}
+
 async fn chat_completions(
     State(state): State<Arc<GatewayState>>,
     Json(payload): Json<Value>,
@@ -335,8 +462,10 @@ async fn chat_completions(
         return unavailable();
     };
     let Ok(permit) = Arc::clone(&state.requests).try_acquire_owned() else {
+        state.metrics.reject_request();
         return too_many_requests();
     };
+    let active_request = state.metrics.begin_request(permit);
     let Ok(url) = backend.join("v1/chat/completions") else {
         return bad_gateway();
     };
@@ -365,16 +494,18 @@ async fn chat_completions(
             .header(header::CONTENT_TYPE, content_type)
             .body(Body::from_stream(response.bytes_stream().map(
                 move |item| {
-                    let _ = &permit;
+                    let _ = &active_request;
                     item
                 },
             )))
             .unwrap_or_else(|_| bad_gateway());
     }
-    match response.json::<Value>().await {
+    let response = match response.json::<Value>().await {
         Ok(payload) => (status, Json(payload)).into_response(),
         Err(_) => bad_gateway(),
-    }
+    };
+    drop(active_request);
+    response
 }
 
 fn unavailable() -> Response {
@@ -462,6 +593,8 @@ struct ApiError {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axum::{
         Json, Router,
         body::Body,
@@ -471,10 +604,10 @@ mod tests {
     };
     use http_body_util::BodyExt;
     use serde_json::{Value, json};
-    use tokio::sync::mpsc;
+    use tokio::sync::{Semaphore, mpsc};
     use tower::ServiceExt;
 
-    use super::{GatewayConfig, GatewayError, gateway_address, router};
+    use super::{GatewayConfig, GatewayError, GatewayMetrics, gateway_address, router};
 
     #[test]
     fn non_loopback_listener_requires_explicit_lan_access() {
@@ -542,6 +675,65 @@ mod tests {
             .expect("body")
             .to_bytes();
         assert_eq!(bytes, r#"{"object":"list","data":[]}"#);
+    }
+
+    #[tokio::test]
+    async fn metrics_require_authentication_and_start_empty() {
+        let app = router(
+            GatewayConfig::new("test-key", 1024).expect("config"),
+            Vec::new(),
+        );
+        let unauthorized = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/metrics")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/metrics")
+                    .header("authorization", "Bearer test-key")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let metrics: Value = serde_json::from_slice(&bytes).expect("metrics JSON");
+        assert_eq!(metrics["active_requests"], 0);
+        assert_eq!(metrics["completed_requests"], 0);
+        assert_eq!(metrics["rejected_requests"], 0);
+    }
+
+    #[tokio::test]
+    async fn metrics_follow_admitted_and_rejected_request_lifetimes() {
+        let metrics = GatewayMetrics::default();
+        let semaphore = Arc::new(Semaphore::new(1));
+        let permit = Arc::clone(&semaphore)
+            .try_acquire_owned()
+            .expect("available permit");
+        let active = metrics.begin_request(permit);
+        assert_eq!(metrics.snapshot().active_requests, 1);
+
+        metrics.reject_request();
+        drop(active);
+
+        assert_eq!(metrics.snapshot().active_requests, 0);
+        assert_eq!(metrics.snapshot().completed_requests, 1);
+        assert_eq!(metrics.snapshot().rejected_requests, 1);
     }
 
     #[tokio::test]

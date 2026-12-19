@@ -14,7 +14,10 @@ use forgeserve_core::{
     DownloadControl, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
     RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
 };
-use forgeserve_service::{GatewayConfig, gateway_address, generate_api_key, serve_until};
+use forgeserve_service::{
+    GatewayConfig, GatewayMetrics, GatewayMetricsSnapshot, gateway_address, generate_api_key,
+    serve_until_with_metrics,
+};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -33,6 +36,7 @@ struct RunningService {
     running: Arc<AtomicBool>,
     shutdown: oneshot::Sender<()>,
     join: thread::JoinHandle<()>,
+    metrics: GatewayMetrics,
 }
 
 enum ManagedEngine {
@@ -49,6 +53,14 @@ struct DesktopStatus {
     models: Vec<DesktopModel>,
     hardware: DesktopHardware,
     settings: DesktopSettings,
+    metrics: Option<DesktopMetrics>,
+}
+
+#[derive(Serialize)]
+struct DesktopMetrics {
+    active_requests: usize,
+    completed_requests: u64,
+    rejected_requests: u64,
 }
 
 #[derive(Serialize)]
@@ -119,6 +131,14 @@ fn desktop_settings(settings: &forgeserve_core::UserSettings) -> DesktopSettings
             .model_directory
             .as_ref()
             .map(|directory| directory.display().to_string()),
+    }
+}
+
+fn desktop_metrics(metrics: GatewayMetricsSnapshot) -> DesktopMetrics {
+    DesktopMetrics {
+        active_requests: metrics.active_requests,
+        completed_requests: metrics.completed_requests,
+        rejected_requests: metrics.rejected_requests,
     }
 }
 
@@ -196,7 +216,7 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
         .map_err(|error| error.to_string())?;
     let settings = SettingsStore::open(forgeserve_core::default_settings_path())
         .map_err(|error| error.to_string())?;
-    let (server, endpoint, lan_access) = current_service(&state)?;
+    let (server, endpoint, lan_access, metrics) = current_service(&state)?;
     Ok(DesktopStatus {
         server,
         endpoint,
@@ -205,6 +225,7 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
         models: registry.models().iter().map(desktop_model).collect(),
         hardware: desktop_hardware(),
         settings: desktop_settings(settings.settings()),
+        metrics,
     })
 }
 
@@ -521,15 +542,23 @@ fn start_service(
     let (shutdown, receiver) = oneshot::channel();
     let running = Arc::new(AtomicBool::new(true));
     let running_in_thread = Arc::clone(&running);
+    let metrics = GatewayMetrics::default();
+    let metrics_in_thread = metrics.clone();
     let endpoint = format!("http://127.0.0.1:{GATEWAY_PORT}");
     let join = thread::spawn(move || {
         let _engine_address = match &engine {
             ManagedEngine::LlamaCpp(process) => process.address(),
             ManagedEngine::RustingStrata(process) => process.address(),
         };
-        let _ = runtime.block_on(serve_until(listener, config, vec![model], async move {
-            let _ = receiver.await;
-        }));
+        let _ = runtime.block_on(serve_until_with_metrics(
+            listener,
+            config,
+            vec![model],
+            metrics_in_thread,
+            async move {
+                let _ = receiver.await;
+            },
+        ));
         running_in_thread.store(false, Ordering::SeqCst);
     });
     let mut service = state
@@ -542,6 +571,7 @@ fn start_service(
         running,
         shutdown,
         join,
+        metrics,
     });
     Ok(ServiceStart {
         endpoint,
@@ -568,22 +598,25 @@ fn stop_service(state: tauri::State<'_, DesktopState>) -> Result<(), String> {
     Ok(())
 }
 
-fn current_service(state: &DesktopState) -> Result<(String, Option<String>, bool), String> {
+fn current_service(
+    state: &DesktopState,
+) -> Result<(String, Option<String>, bool, Option<DesktopMetrics>), String> {
     let mut service = state
         .service
         .lock()
         .map_err(|_| "service state is unavailable")?;
     let Some(running) = service.as_ref() else {
-        return Ok(("stopped".to_owned(), None, false));
+        return Ok(("stopped".to_owned(), None, false, None));
     };
     if !running.running.load(Ordering::SeqCst) {
         service.take();
-        return Ok(("stopped".to_owned(), None, false));
+        return Ok(("stopped".to_owned(), None, false, None));
     }
     Ok((
         "running".to_owned(),
         Some(running.endpoint.clone()),
         running.lan_access,
+        Some(desktop_metrics(running.metrics.snapshot())),
     ))
 }
 

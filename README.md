@@ -47,6 +47,8 @@ The CLI handles Ctrl+C through graceful gateway shutdown; managed engine process
 
 `POST /v1/chat/completions` forwards ordinary JSON responses and, when the request includes `"stream": true`, forwards successful upstream Server-Sent Events without buffering the completion. The local gateway admits one chat request at a time by default and returns `429` when that limit is occupied, keeping small local engines responsive.
 
+Authenticated callers can read `GET /v1/metrics` for the current active, completed, and concurrency-rejected request counts. The desktop shows the same in-memory counters while its local service is running; no request content, prompt data, or credentials are recorded.
+
 Use managed mode only with a local, explicitly selected llama.cpp binary and a model already registered by ForgeServe. It starts the engine on loopback port `9932` by default with a private generated upstream key; no engine or model is downloaded. External-backend and managed-engine options are intentionally mutually exclusive.
 
 The desktop app can inspect an installed inference engine, explicitly download and SHA-256 verify a user-supplied direct engine binary, show detected NVIDIA GPU capacity, import an existing GGUF file, and start or stop a loopback-only local endpoint. Before starting, its Run locally panel lets the user set a positive concurrent-request limit and upstream timeout; the defaults remain one request and 120 seconds. Its generated gateway key is shown only for the active desktop session, is not written to disk, and can be copied only through an explicit action.

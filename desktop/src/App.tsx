@@ -26,10 +26,17 @@ type DesktopStatus = {
   models: DesktopModel[];
   hardware: DesktopHardware;
   settings: DesktopSettings;
+  metrics: DesktopMetrics | null;
 };
 
 type DesktopSettings = {
   model_directory: string | null;
+};
+
+type DesktopMetrics = {
+  active_requests: number;
+  completed_requests: number;
+  rejected_requests: number;
 };
 
 type DesktopHardware = {
@@ -472,6 +479,18 @@ function App() {
                           }}
                         />
                       ) : null}
+                    </VStack>
+                  </Card>
+
+                  <Card padding={4} variant="default">
+                    <VStack gap={2}>
+                      <Text as="p" type="label" color="secondary">
+                        Request admission
+                      </Text>
+                      <Heading level={2}>{status?.metrics?.active_requests ?? "—"}</Heading>
+                      <Text as="p" color="secondary">
+                        {status?.metrics ? `${status.metrics.completed_requests} completed · ${status.metrics.rejected_requests} rejected at the concurrency limit` : "Available while the local service is running."}
+                      </Text>
                     </VStack>
                   </Card>
 

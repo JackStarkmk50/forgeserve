@@ -460,3 +460,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added an atomic, per-user settings store for an existing model-storage directory without storing credentials or model data.
 - The desktop validates and saves the chosen directory, allows it to be cleared, and offers it as an explicit destination for direct or artifact transfers.
+
+## Gateway request admission metrics — 2026-12-19
+
+- Added authenticated `GET /v1/metrics` counters for active, completed, and concurrency-rejected chat requests.
+- The desktop reads the same in-memory counters from its managed gateway; metrics contain no request content, credentials, or model data.
