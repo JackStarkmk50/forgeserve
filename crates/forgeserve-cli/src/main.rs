@@ -50,6 +50,9 @@ fn main() -> ExitCode {
         [command, options @ ..] if command == "benchmark" => benchmark_command(options),
         [command, options @ ..] if command == "serve" => serve_command(options),
         [group, command] if group == "model" && command == "list" => models(),
+        [group, command, format] if group == "model" && command == "list" && format == "--json" => {
+            models_json()
+        }
         [group, command, repository] if group == "model" && command == "discover" => {
             discover_model(repository)
         }
@@ -103,7 +106,7 @@ fn print_help() {
     println!(
         "  benchmark --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--runs <count>] [--engine-port <port>]"
     );
-    println!("  model list   List locally registered models");
+    println!("  model list [--json]  List locally registered models");
     println!("  model discover <repo>  List GGUF files from a Hugging Face repository");
     println!("  model download <url> <path>  Download a selected file with HTTP range resume");
     println!(
@@ -333,6 +336,25 @@ fn models() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Err(error) => {
+            eprintln!("Could not read local model registry: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn models_json() -> ExitCode {
+    match ModelRegistry::open(default_registry_path()) {
+        Ok(registry) => match serde_json::to_string(registry.models()) {
+            Ok(models) => {
+                println!("{models}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Could not serialize local model registry: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Err(error) => {
             eprintln!("Could not read local model registry: {error}");
             ExitCode::FAILURE

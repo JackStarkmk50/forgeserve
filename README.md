@@ -19,6 +19,7 @@ cargo run -p forgeserve-cli -- serve --api-key <generated-key>
 cargo run -p forgeserve-cli -- serve --api-key <gateway-key> --backend http://127.0.0.1:8080 --backend-api-key <engine-key>
 cargo run -p forgeserve-cli -- serve --api-key <gateway-key> --engine llama.cpp --engine-binary C:\\tools\\llama-server.exe --model <registered-model-id>
 cargo run -p forgeserve-cli -- model list
+cargo run -p forgeserve-cli -- model list --json
 cargo run -p forgeserve-cli -- model download <direct-file-url> C:\\Models\\model.gguf
 cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 ```
