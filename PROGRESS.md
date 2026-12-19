@@ -415,6 +415,11 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - It performs one warm-up plus configurable measured runs and emits JSON with per-run end-to-end latency, response size, median latency, and CPU/RAM metadata.
 - The runner starts no downloads and does not make recommendation claims.
 
+## Streaming benchmark timing — 2026-12-19
+
+- Benchmark requests now explicitly stream and record total response time alongside time to first response byte.
+- Completion-token throughput remains available only when the selected engine returns usage information in its stream; unavailable metrics are reported as such rather than estimated.
+
 ## NVIDIA hardware capacity — 2026-12-19
 
 - Added best-effort NVIDIA GPU, VRAM, and driver detection through the local nvidia-smi utility.
