@@ -170,6 +170,8 @@ function App() {
   const [engineRelease, setEngineRelease] = useState<EngineRelease | null>(null);
   const [isDiscoveringEngineRelease, setIsDiscoveringEngineRelease] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
+  const [serverRoute, setServerRoute] = useState("native");
+  const [ollamaModelName, setOllamaModelName] = useState("");
   const [removingModelId, setRemovingModelId] = useState("");
   const [verifyingModelId, setVerifyingModelId] = useState("");
   const [modelPendingDeletion, setModelPendingDeletion] = useState<DesktopModel | null>(null);
@@ -574,6 +576,29 @@ function App() {
       await refreshStatus();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not start the local service.");
+    } finally {
+      setIsStartingService(false);
+    }
+  }
+
+  async function startOllamaService() {
+    if (!ollamaModelName.trim()) {
+      return;
+    }
+    setIsStartingService(true);
+    setError("");
+    try {
+      const service = await invoke<ServiceStart>("start_ollama_service", {
+        model: ollamaModelName.trim(),
+        maxConcurrentRequests,
+        maxQueuedRequests,
+        requestTimeoutSeconds,
+        allowLan: lanAccess,
+      });
+      setServiceKey(service.api_key);
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start the Ollama-backed service.");
     } finally {
       setIsStartingService(false);
     }
@@ -1040,15 +1065,27 @@ function App() {
                           label={model.name}
                           description={`${formatBytes(model.bytes)} · ${model.can_register_directly ? "Direct GGUF candidate" : "Use its original GGUF release"}`}
                           endContent={
-                            <Button
-                              label="Register for local engines"
-                              variant="secondary"
-                              onClick={() => {
-                                void importOllamaModel(model);
-                              }}
-                              isLoading={importingOllamaModel === model.name}
-                              isDisabled={!model.can_register_directly || Boolean(importingOllamaModel) || serviceIsActive}
-                            />
+                            <HStack gap={2} wrap="wrap">
+                              <Button
+                                label="Use through Ollama"
+                                variant="secondary"
+                                onClick={() => {
+                                  setOllamaModelName(model.name);
+                                  setServerRoute("ollama");
+                                  setActiveWorkspace("server");
+                                }}
+                                isDisabled={serviceIsActive}
+                              />
+                              <Button
+                                label="Register for local engines"
+                                variant="secondary"
+                                onClick={() => {
+                                  void importOllamaModel(model);
+                                }}
+                                isLoading={importingOllamaModel === model.name}
+                                isDisabled={!model.can_register_directly || Boolean(importingOllamaModel) || serviceIsActive}
+                              />
+                            </HStack>
                           }
                         />
                       ))}
@@ -1320,9 +1357,14 @@ function App() {
                 <VStack gap={3}>
                   <Heading level={2}>Run locally</Heading>
                   <Text as="p" color="secondary">
-                    Start the selected registered model through the checked engine. The endpoint binds only to this computer.
+                    Use a registered GGUF with a checked local engine, or explicitly proxy a model that is already running in Ollama. The endpoint binds only to this computer.
                   </Text>
                   <FormLayout>
+                    <SegmentedControl label="Service route" value={serverRoute} onChange={setServerRoute}>
+                      <SegmentedControlItem value="native" label="Native engine" />
+                      <SegmentedControlItem value="ollama" label="Use Ollama" />
+                    </SegmentedControl>
+                    {serverRoute === "native" ? (
                     <TextInput
                       label="Registered model ID"
                       value={selectedModelId}
@@ -1330,6 +1372,19 @@ function App() {
                       width="100%"
                       isDisabled={serviceIsActive || isStartingService}
                     />
+                    ) : (
+                      <TextInput
+                        label="Installed Ollama model"
+                        description="Use the exact name shown by Scan Ollama models. ForgeServe will not start, stop, or download it."
+                        value={ollamaModelName}
+                        onChange={setOllamaModelName}
+                        placeholder="qwen3:latest"
+                        width="100%"
+                        isDisabled={serviceIsActive || isStartingService}
+                        hasAutoCorrect={false}
+                        hasSpellCheck={false}
+                      />
+                    )}
                     <NumberInput
                       label="Maximum concurrent requests"
                       description="Keep this low for a responsive local engine."
@@ -1373,11 +1428,11 @@ function App() {
                         <Button label="Stop service" variant="secondary" onClick={stopService} isLoading={isStoppingService} />
                       ) : (
                         <Button
-                          label="Start local service"
+                          label={serverRoute === "ollama" ? "Start Ollama-backed service" : "Start local service"}
                           variant="primary"
-                          onClick={startService}
+                          onClick={serverRoute === "ollama" ? startOllamaService : startService}
                           isLoading={isStartingService}
-                          isDisabled={!selectedModelId.trim() || !engine?.launch_ready}
+                          isDisabled={serverRoute === "ollama" ? !ollamaModelName.trim() : !selectedModelId.trim() || !engine?.launch_ready}
                         />
                       )}
                     </HStack>

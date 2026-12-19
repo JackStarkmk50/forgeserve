@@ -525,3 +525,10 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Registered models now show conservative minimum and recommended RAM estimates derived from their quantized file size, plus GPU-memory fit when a GPU is detected.
 - The assessment distinguishes available-now memory, constrained capacity, and insufficient total capacity.
 - It is deliberately not a speed prediction; measured latency and output throughput remain available only after an explicit local benchmark.
+
+## Optional Ollama gateway route — 2026-12-19
+
+- Added an explicit `--ollama-model <name>` gateway mode and a matching desktop service route for models already installed in local Ollama.
+- The gateway exposes only the selected model and replaces the client-facing model identifier before forwarding to Ollama, while retaining ForgeServe API-key authentication.
+- Verified an authenticated live request against the existing `gemma3:4b` installation; the request returned the expected `proxy ready` response.
+- ForgeServe checks that the selected local Ollama model and listener are available, but never starts, stops, modifies, or downloads through Ollama.

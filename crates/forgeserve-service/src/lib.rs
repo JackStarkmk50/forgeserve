@@ -163,6 +163,8 @@ pub struct GatewayConfig {
     pub max_request_bytes: usize,
     backend: Option<reqwest::Url>,
     backend_api_key: Option<String>,
+    backend_model: Option<String>,
+    exposed_models: Option<Vec<String>>,
     max_concurrent_requests: usize,
     max_queued_requests: usize,
     request_timeout: Duration,
@@ -187,6 +189,8 @@ impl GatewayConfig {
             max_request_bytes,
             backend: None,
             backend_api_key: None,
+            backend_model: None,
+            exposed_models: None,
             max_concurrent_requests: 1,
             max_queued_requests: 0,
             request_timeout: Duration::from_secs(120),
@@ -225,6 +229,23 @@ impl GatewayConfig {
         }
         self.backend_api_key = Some(api_key);
         Ok(self)
+    }
+
+    /// Replaces the client-facing model name before the request reaches the selected backend.
+    ///
+    /// This is intended for explicitly selected local backends whose native model identifier differs
+    /// from the identifier exposed by `ForgeServe`.
+    #[must_use]
+    pub fn with_backend_model(mut self, model: impl Into<String>) -> Self {
+        self.backend_model = Some(model.into());
+        self
+    }
+
+    /// Replaces the registered-model listing with explicit model identifiers for this gateway.
+    #[must_use]
+    pub fn with_exposed_models(mut self, models: Vec<String>) -> Self {
+        self.exposed_models = Some(models);
+        self
     }
 
     /// Sets the maximum number of chat completions forwarded at once.
@@ -268,6 +289,8 @@ impl fmt::Debug for GatewayConfig {
             .field("api_key", &"[redacted]")
             .field("max_request_bytes", &self.max_request_bytes)
             .field("backend", &self.backend)
+            .field("backend_model", &self.backend_model)
+            .field("exposed_models", &self.exposed_models)
             .field("max_concurrent_requests", &self.max_concurrent_requests)
             .field("max_queued_requests", &self.max_queued_requests)
             .field("request_timeout", &self.request_timeout)
@@ -333,9 +356,10 @@ impl std::error::Error for GatewayError {}
 #[derive(Clone)]
 struct GatewayState {
     api_key: String,
-    models: Vec<ModelRecord>,
+    models: Vec<String>,
     backend: Option<reqwest::Url>,
     backend_api_key: Option<String>,
+    backend_model: Option<String>,
     client: reqwest::Client,
     requests: Arc<Semaphore>,
     max_queued_requests: usize,
@@ -365,11 +389,18 @@ pub fn router_with_metrics(
     metrics: GatewayMetrics,
 ) -> Router {
     let request_limit = config.max_request_bytes;
+    let model_ids = config.exposed_models.unwrap_or_else(|| {
+        registered_models
+            .into_iter()
+            .map(|model| model.id)
+            .collect()
+    });
     let state = Arc::new(GatewayState {
         api_key: config.api_key,
-        models: registered_models,
+        models: model_ids,
         backend: config.backend,
         backend_api_key: config.backend_api_key,
+        backend_model: config.backend_model,
         client: reqwest::Client::builder()
             .timeout(config.request_timeout)
             .build()
@@ -517,7 +548,7 @@ async fn models(State(state): State<Arc<GatewayState>>) -> Json<ModelList> {
             .models
             .iter()
             .map(|model| ModelDescription {
-                id: model.id.clone(),
+                id: model.clone(),
                 object: "model",
                 owned_by: "local",
             })
@@ -532,7 +563,7 @@ async fn metrics_endpoint(State(state): State<Arc<GatewayState>>) -> Json<Gatewa
 async fn chat_completions(
     State(state): State<Arc<GatewayState>>,
     client: Option<Extension<ConnectInfo<SocketAddr>>>,
-    Json(payload): Json<Value>,
+    Json(mut payload): Json<Value>,
 ) -> Response {
     let Some(backend) = &state.backend else {
         return unavailable();
@@ -557,6 +588,11 @@ async fn chat_completions(
     let Ok(url) = backend.join("v1/chat/completions") else {
         return bad_gateway();
     };
+    if let Some(model) = &state.backend_model
+        && let Some(object) = payload.as_object_mut()
+    {
+        object.insert("model".to_owned(), Value::String(model.clone()));
+    }
     let mut request = state.client.post(url).json(&payload);
     if let Some(api_key) = &state.backend_api_key {
         request = request.bearer_auth(api_key);
@@ -937,7 +973,8 @@ mod tests {
             GatewayConfig::new("test-key", 1024)
                 .expect("config")
                 .with_backend(&format!("http://{address}"))
-                .expect("backend"),
+                .expect("backend")
+                .with_backend_model("ollama-model"),
             Vec::new(),
         );
         let request_payload = json!({
@@ -966,7 +1003,9 @@ mod tests {
             .expect("response");
 
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(payload_receiver.recv().await, Some(request_payload));
+        let mut expected_payload = request_payload;
+        expected_payload["model"] = Value::String("ollama-model".to_owned());
+        assert_eq!(payload_receiver.recv().await, Some(expected_payload));
         let body = response
             .into_body()
             .collect()

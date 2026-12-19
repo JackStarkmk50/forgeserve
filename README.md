@@ -60,6 +60,8 @@ Authenticated callers can read `GET /v1/metrics` for the current active clients,
 
 Use managed mode only with a local, explicitly selected llama.cpp binary and a model already registered by ForgeServe. It starts the engine on loopback port `9932` by default with a private generated upstream key; no engine or model is downloaded. External-backend and managed-engine options are intentionally mutually exclusive.
 
+`serve --api-key <key> --ollama-model <name>` is an explicit alternative for a model that is already installed and running through Ollama. ForgeServe keeps its own gateway key and forwards requests to Ollama's local OpenAI-compatible endpoint; it does not start, stop, modify, or download through Ollama. In the desktop app, scan local Ollama models and choose **Use through Ollama**, then start the selected service route.
+
 The desktop app can inspect an installed inference engine, explicitly look up current upstream release metadata, prefill an artifact URL and published checksum, and download and SHA-256 verify a user-selected engine binary. Release lookup does not start a download or installation. It can show detected NVIDIA GPU capacity, import an existing GGUF file, and start or stop a loopback-only local endpoint. Before starting, its Run locally panel lets the user set a positive concurrent-request limit and upstream timeout; the defaults remain one request and 120 seconds. Its generated gateway key is shown only for the active desktop session, is not written to disk, and can be copied only through an explicit action.
 
 Copyable curl, Python, and JavaScript client examples are in [CLIENTS.md](CLIENTS.md).

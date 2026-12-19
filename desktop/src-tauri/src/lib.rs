@@ -56,6 +56,7 @@ struct CurrentService {
 enum ManagedEngine {
     LlamaCpp(LlamaProcess),
     RustingStrata(RustingStrataProcess),
+    External(SocketAddr),
 }
 
 impl ManagedEngine {
@@ -63,6 +64,7 @@ impl ManagedEngine {
         match self {
             Self::LlamaCpp(process) => process.address(),
             Self::RustingStrata(process) => process.address(),
+            Self::External(address) => *address,
         }
     }
 
@@ -70,6 +72,7 @@ impl ManagedEngine {
         match self {
             Self::LlamaCpp(process) => process.try_exit().map_err(|error| error.to_string()),
             Self::RustingStrata(process) => process.try_exit().map_err(|error| error.to_string()),
+            Self::External(_) => Ok(None),
         }
     }
 }
@@ -761,6 +764,80 @@ fn start_service(
         .and_then(|config| config.with_backend(&format!("http://127.0.0.1:{ENGINE_PORT}")))
         .and_then(|config| config.with_backend_api_key(engine_key))
         .map_err(|error| error.to_string())?;
+    launch_desktop_gateway(state, config, vec![model], engine, gateway_key, allow_lan)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn start_ollama_service(
+    state: tauri::State<'_, DesktopState>,
+    model: String,
+    max_concurrent_requests: usize,
+    max_queued_requests: usize,
+    request_timeout_seconds: u64,
+    allow_lan: bool,
+) -> Result<ServiceStart, String> {
+    if model.trim().is_empty() {
+        return Err("select an Ollama model before starting the service".to_owned());
+    }
+    let is_available = discover_ollama_models()
+        .map_err(|error| error.to_string())?
+        .iter()
+        .any(|candidate| candidate.name == model);
+    if !is_available {
+        return Err("the selected Ollama model is not available locally".to_owned());
+    }
+    let gateway_key = generate_api_key().map_err(|error| error.to_string())?;
+    let config = GatewayConfig::new(&gateway_key, 1_048_576)
+        .and_then(|config| config.with_max_concurrent_requests(max_concurrent_requests))
+        .map(|config| config.with_max_queued_requests(max_queued_requests))
+        .and_then(|config| {
+            config.with_request_timeout(Duration::from_secs(request_timeout_seconds))
+        })
+        .and_then(|config| config.with_backend("http://127.0.0.1:11434"))
+        .map(|config| {
+            config
+                .with_backend_model(&model)
+                .with_exposed_models(vec![model.clone()])
+        })
+        .map_err(|error| error.to_string())?;
+    let ollama_address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 11434);
+    if !engine_is_reachable(ollama_address) {
+        return Err(
+            "Ollama is installed but its local service is not listening on port 11434".to_owned(),
+        );
+    }
+    launch_desktop_gateway(
+        state,
+        config,
+        Vec::new(),
+        ManagedEngine::External(ollama_address),
+        gateway_key,
+        allow_lan,
+    )
+}
+
+fn launch_desktop_gateway(
+    state: tauri::State<'_, DesktopState>,
+    config: GatewayConfig,
+    models: Vec<ModelRecord>,
+    engine: ManagedEngine,
+    gateway_key: String,
+    allow_lan: bool,
+) -> Result<ServiceStart, String> {
+    {
+        let mut service = state
+            .service
+            .lock()
+            .map_err(|_| "service state is unavailable")?;
+        if service
+            .as_ref()
+            .is_some_and(|service| service.running.load(Ordering::SeqCst))
+        {
+            return Err("the local service is already running".to_owned());
+        }
+        service.take();
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_io()
         .enable_time()
@@ -782,7 +859,7 @@ fn start_service(
     let metrics = GatewayMetrics::default();
     let metrics_in_thread = metrics.clone();
     let endpoint = format!("http://127.0.0.1:{GATEWAY_PORT}");
-    let engine_address = SocketAddr::new(host, ENGINE_PORT);
+    let engine_address = engine.address();
     let lan_endpoint = allow_lan
         .then(|| discover_lan_endpoint(GATEWAY_PORT))
         .flatten();
@@ -793,7 +870,7 @@ fn start_service(
         let _ = runtime.block_on(serve_until_with_metrics(
             listener,
             config,
-            vec![model],
+            models,
             metrics_in_thread,
             async move {
                 let _ = receiver.await;
@@ -935,6 +1012,7 @@ pub fn run() {
             run_benchmark,
             inspect_engine,
             start_service,
+            start_ollama_service,
             stop_service
         ])
         .run(tauri::generate_context!())

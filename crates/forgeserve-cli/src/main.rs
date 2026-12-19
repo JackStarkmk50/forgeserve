@@ -111,6 +111,9 @@ fn print_help() {
         "  serve --api-key <key> --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--engine-port <port>]"
     );
     println!(
+        "  serve --api-key <key> --ollama-model <name>  Proxy one already-running local Ollama model"
+    );
+    println!(
         "  benchmark --engine <llama.cpp|rusting-strata> --engine-binary <path> --model <id> [--runs <count>] [--engine-port <port>]"
     );
     println!("  model list [--json]  List locally registered models");
@@ -610,6 +613,7 @@ struct ServeOptions {
     address: Option<String>,
     backend: Option<String>,
     backend_api_key: Option<String>,
+    ollama_model: Option<String>,
     engine: Option<String>,
     engine_binary: Option<PathBuf>,
     model_id: Option<String>,
@@ -640,6 +644,7 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
             [flag, value] if flag == "--backend-api-key" => {
                 options.backend_api_key = Some(value.clone());
             }
+            [flag, value] if flag == "--ollama-model" => options.ollama_model = Some(value.clone()),
             [flag, value] if flag == "--engine" => options.engine = Some(value.clone()),
             [flag, value] if flag == "--engine-binary" => {
                 options.engine_binary = Some(PathBuf::from(value));
@@ -660,6 +665,7 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
         }
     }
     let uses_external_backend = options.backend.is_some();
+    let uses_ollama = options.ollama_model.is_some();
     let uses_managed_engine = options.engine.is_some()
         || options.engine_binary.is_some()
         || options.model_id.is_some()
@@ -668,7 +674,8 @@ fn parse_serve_options(arguments: &[String]) -> Option<ServeOptions> {
         || matches!(options.max_concurrent_requests, Some(0))
         || matches!(options.request_timeout_seconds, Some(0))
         || (options.backend_api_key.is_some() && !uses_external_backend)
-        || (uses_external_backend && uses_managed_engine)
+        || (uses_external_backend && (uses_managed_engine || uses_ollama))
+        || (uses_ollama && uses_managed_engine)
         || (uses_managed_engine
             && (!matches!(
                 options.engine.as_deref(),
@@ -750,6 +757,17 @@ fn configure_gateway(
             .and_then(|config| match &options.backend_api_key {
                 Some(key) => config.with_backend_api_key(key),
                 None => Ok(config),
+            })
+            .map_err(|error| error.to_string())?;
+        return Ok((config, None));
+    }
+    if let Some(model) = &options.ollama_model {
+        let config = config
+            .with_backend("http://127.0.0.1:11434")
+            .map(|config| {
+                config
+                    .with_backend_model(model)
+                    .with_exposed_models(vec![model.clone()])
             })
             .map_err(|error| error.to_string())?;
         return Ok((config, None));
@@ -879,6 +897,36 @@ mod tests {
         ]));
 
         assert!(options.is_some());
+    }
+
+    #[test]
+    fn accepts_an_explicit_ollama_model() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--ollama-model",
+            "gemma3:4b",
+        ]));
+
+        assert!(options.is_some());
+    }
+
+    #[test]
+    fn rejects_mixed_ollama_and_managed_engine_configuration() {
+        let options = parse_serve_options(&arguments(&[
+            "--api-key",
+            "gateway-key",
+            "--ollama-model",
+            "gemma3:4b",
+            "--engine",
+            "llama.cpp",
+            "--engine-binary",
+            "C:/tools/llama-server.exe",
+            "--model",
+            "local-example",
+        ]));
+
+        assert!(options.is_none());
     }
 
     #[test]
