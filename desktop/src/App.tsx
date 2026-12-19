@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { open } from "@tauri-apps/plugin-dialog";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -187,6 +188,36 @@ function App() {
   useEffect(() => {
     void refreshStatus();
   }, []);
+
+  async function chooseFolder(target: (path: string) => void) {
+    try {
+      const path = await open({ directory: true, multiple: false });
+      if (typeof path === "string") target(path);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not open the folder picker.");
+    }
+  }
+
+  async function chooseGgufFile() {
+    try {
+      const path = await open({ multiple: false, filters: [{ name: "GGUF models", extensions: ["gguf"] }] });
+      if (typeof path === "string") setModelPath(path);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not open the model picker.");
+    }
+  }
+
+  async function chooseEngineFile() {
+    try {
+      const path = await open({ multiple: false, filters: [{ name: "Engine executable", extensions: ["exe"] }] });
+      if (typeof path === "string") {
+        setEnginePath(path);
+        setEngine(null);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not open the executable picker.");
+    }
+  }
 
   async function importModel() {
     if (!modelPath.trim()) {
@@ -670,6 +701,7 @@ function App() {
                       hasSpellCheck={false}
                     />
                     <HStack gap={2} wrap="wrap">
+                      <Button label="Browse folder" variant="secondary" onClick={() => { void chooseFolder(setModelDirectory); }} isDisabled={isSavingModelDirectory} />
                       <Button label="Save model folder" variant="secondary" onClick={saveModelDirectory} isLoading={isSavingModelDirectory} />
                     </HStack>
                   </FormLayout>
@@ -764,6 +796,12 @@ function App() {
                         hasSpellCheck={false}
                       />
                       <HStack gap={2}>
+                        <Button
+                          label="Browse executable"
+                          variant="secondary"
+                          onClick={() => { void chooseEngineFile(); }}
+                          isDisabled={isCheckingEngine || isInstallingEngine || serviceIsActive}
+                        />
                         <Button
                           label="Check engine"
                           variant="secondary"
@@ -891,6 +929,7 @@ function App() {
                         hasSpellCheck={false}
                       />
                       <HStack gap={2}>
+                        <Button label="Browse GGUF" variant="secondary" onClick={() => { void chooseGgufFile(); }} isDisabled={isImporting} />
                         <Button
                           label="Import model"
                           variant="primary"
@@ -989,6 +1028,12 @@ function App() {
                             />
                             <HStack gap={2}>
                               <Button
+                                label="Browse folder"
+                                variant="secondary"
+                                onClick={() => { void chooseFolder(setArtifactDestination); }}
+                                isDisabled={isDownloadingArtifact}
+                              />
+                              <Button
                                 label="Download selected artifact"
                                 variant="primary"
                                 onClick={downloadArtifact}
@@ -1054,6 +1099,7 @@ function App() {
                         hasSpellCheck={false}
                       />
                       <HStack gap={2}>
+                        <Button label="Browse folder" variant="secondary" onClick={() => { void chooseFolder((folder) => setDownloadPath(`${folder.replace(/[\\/]+$/, "")}${folder.includes("\\") ? "\\" : "/"}model.gguf`)); }} isDisabled={isDownloading} />
                         <Button
                           label="Download and import"
                           variant="secondary"
