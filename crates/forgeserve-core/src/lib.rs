@@ -2,7 +2,10 @@
 //!
 //! This crate deliberately does not launch engines or transfer model data.
 
+use serde::{Deserialize, Serialize};
+
 mod catalog;
+mod compatibility;
 mod engine_download;
 mod engines;
 mod hardware;
@@ -14,6 +17,7 @@ pub use catalog::{
     CatalogError, ModelRepository, RemoteModelArtifact, RemoteModelFile,
     discover_huggingface_repository,
 };
+pub use compatibility::{CompatibilityRecord, CompatibilityStore, default_compatibility_path};
 pub use engine_download::{
     EngineDownloadKind, EngineInstallError, EngineInstallResult, install_engine_binary,
     install_engine_from_zip,
@@ -58,7 +62,7 @@ impl Engine {
 }
 
 /// The distinction between known, verified, and unsupported combinations.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Compatibility {
     Untested,
     Supported,
