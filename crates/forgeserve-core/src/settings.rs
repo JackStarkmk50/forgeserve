@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct UserSettings {
     pub model_directory: Option<PathBuf>,
+    pub engine: Option<String>,
+    pub engine_path: Option<PathBuf>,
 }
 
 /// Persistent local preferences for `ForgeServe`.
@@ -24,6 +26,8 @@ pub enum SettingsError {
     Io(std::io::Error),
     InvalidSettings(serde_json::Error),
     NotADirectory(PathBuf),
+    InvalidEngine(String),
+    NotAFile(PathBuf),
 }
 
 impl std::fmt::Display for SettingsError {
@@ -32,6 +36,8 @@ impl std::fmt::Display for SettingsError {
             Self::Io(error) => write!(formatter, "filesystem error: {error}"),
             Self::InvalidSettings(error) => write!(formatter, "invalid settings: {error}"),
             Self::NotADirectory(path) => write!(formatter, "not a directory: {}", path.display()),
+            Self::InvalidEngine(engine) => write!(formatter, "unsupported engine: {engine}"),
+            Self::NotAFile(path) => write!(formatter, "not a file: {}", path.display()),
         }
     }
 }
@@ -121,6 +127,42 @@ impl SettingsStore {
         Ok(&self.settings)
     }
 
+    /// Saves one explicitly inspected local engine path without storing credentials.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the engine is unsupported, the path is not an existing file, or the
+    /// settings cannot be persisted.
+    pub fn set_engine(
+        &mut self,
+        engine: Option<&str>,
+        path: Option<&Path>,
+    ) -> Result<&UserSettings, SettingsError> {
+        match (engine, path) {
+            (None, None) => {
+                self.settings.engine = None;
+                self.settings.engine_path = None;
+            }
+            (Some(engine), Some(path)) => {
+                if !matches!(engine, "llama.cpp" | "rusting-strata") {
+                    return Err(SettingsError::InvalidEngine(engine.to_owned()));
+                }
+                if !path.is_file() {
+                    return Err(SettingsError::NotAFile(path.to_path_buf()));
+                }
+                self.settings.engine = Some(engine.to_owned());
+                self.settings.engine_path = Some(path.to_path_buf());
+            }
+            _ => {
+                return Err(SettingsError::InvalidEngine(
+                    "engine and path must be saved together".to_owned(),
+                ));
+            }
+        }
+        self.save()?;
+        Ok(&self.settings)
+    }
+
     fn save(&self) -> Result<(), SettingsError> {
         let parent = self.path.parent().ok_or_else(|| {
             SettingsError::Io(std::io::Error::other(
@@ -183,6 +225,27 @@ mod tests {
 
         settings.set_model_directory(None).expect("clear directory");
         assert_eq!(settings.settings().model_directory, None);
+        fs::remove_dir_all(directory).expect("remove test workspace");
+    }
+
+    #[test]
+    fn persists_and_clears_an_explicit_engine_path() {
+        let directory = workspace();
+        let engine = directory.join("engine.exe");
+        fs::write(&engine, b"engine").expect("engine file");
+        let settings_path = directory.join("settings.json");
+        let mut settings = SettingsStore::open(&settings_path).expect("settings");
+        settings
+            .set_engine(Some("llama.cpp"), Some(&engine))
+            .expect("save engine");
+        let saved = SettingsStore::open(&settings_path).expect("reopen settings");
+        assert_eq!(saved.settings().engine.as_deref(), Some("llama.cpp"));
+        assert_eq!(
+            saved.settings().engine_path.as_deref(),
+            Some(engine.as_path())
+        );
+        settings.set_engine(None, None).expect("clear engine");
+        assert_eq!(settings.settings().engine, None);
         fs::remove_dir_all(directory).expect("remove test workspace");
     }
 }
