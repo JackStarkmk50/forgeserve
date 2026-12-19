@@ -35,6 +35,7 @@ pub enum ModelError {
     NotGguf(PathBuf),
     InvalidGguf(PathBuf, &'static str),
     MissingShard(PathBuf),
+    ModelChanged(PathBuf),
     ModelNotRegistered(String),
 }
 
@@ -53,6 +54,9 @@ impl std::fmt::Display for ModelError {
                 )
             }
             Self::MissingShard(path) => write!(formatter, "missing GGUF shard: {}", path.display()),
+            Self::ModelChanged(path) => {
+                write!(formatter, "model files changed: {}", path.display())
+            }
             Self::ModelNotRegistered(id) => write!(formatter, "model is not registered: {id}"),
         }
     }
@@ -161,6 +165,30 @@ impl ModelRegistry {
         let model = self.models.remove(index);
         self.save()?;
         Ok(model)
+    }
+
+    /// Rechecks every registered shard without modifying the registry or model files.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a shard is missing, malformed, or has changed size since import.
+    pub fn verify(&self, id: &str) -> Result<ModelRecord, ModelError> {
+        let model = self
+            .models
+            .iter()
+            .find(|model| model.id == id)
+            .ok_or_else(|| ModelError::ModelNotRegistered(id.to_owned()))?;
+        let bytes = model.shard_paths.iter().try_fold(0_u64, |total, path| {
+            if !path.is_file() {
+                return Err(ModelError::MissingShard(path.clone()));
+            }
+            validate_gguf(path)?;
+            Ok::<u64, ModelError>(total + fs::metadata(path)?.len())
+        })?;
+        if bytes != model.bytes {
+            return Err(ModelError::ModelChanged(model.primary_path.clone()));
+        }
+        Ok(model.clone())
     }
 
     /// Deletes every file registered for a model and removes its registration.
@@ -432,6 +460,29 @@ mod tests {
         assert!(!first.exists());
         assert!(!second.exists());
         assert_eq!(registry.models(), []);
+        fs::remove_dir_all(directory).expect("remove test workspace");
+    }
+
+    #[test]
+    fn verifies_registered_files_and_detects_size_changes() {
+        let directory = workspace();
+        let model_path = directory.join("fixture.gguf");
+        write_gguf(&model_path);
+        let mut registry = ModelRegistry::open(directory.join("models.json")).expect("registry");
+        let id = registry
+            .import(&model_path)
+            .expect("valid model")
+            .id
+            .clone();
+
+        assert_eq!(registry.verify(&id).expect("verify").id, id);
+        let mut changed = fs::read(&model_path).expect("read fixture");
+        changed.push(0);
+        fs::write(&model_path, changed).expect("change fixture");
+        assert!(matches!(
+            registry.verify(&id),
+            Err(ModelError::ModelChanged(_))
+        ));
         fs::remove_dir_all(directory).expect("remove test workspace");
     }
 }

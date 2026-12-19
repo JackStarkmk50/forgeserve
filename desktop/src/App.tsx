@@ -122,6 +122,7 @@ function App() {
   const [isInstallingEngine, setIsInstallingEngine] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [removingModelId, setRemovingModelId] = useState("");
+  const [verifyingModelId, setVerifyingModelId] = useState("");
   const [modelPendingDeletion, setModelPendingDeletion] = useState<DesktopModel | null>(null);
   const [deletingModelId, setDeletingModelId] = useState("");
   const [serviceKey, setServiceKey] = useState("");
@@ -323,6 +324,18 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not remove this model registration.");
     } finally {
       setRemovingModelId("");
+    }
+  }
+
+  async function verifyModel(model: DesktopModel) {
+    setVerifyingModelId(model.id);
+    setError("");
+    try {
+      await invoke<DesktopModel>("verify_model", { id: model.id });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not verify this model's files.");
+    } finally {
+      setVerifyingModelId("");
     }
   }
 
@@ -965,13 +978,22 @@ function App() {
                           endContent={
                             <HStack gap={2} wrap="wrap">
                               <Button
+                                label="Verify files"
+                                variant="secondary"
+                                onClick={() => {
+                                  void verifyModel(model);
+                                }}
+                                isLoading={verifyingModelId === model.id}
+                                isDisabled={Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
+                              />
+                              <Button
                                 label="Remove registration"
                                 variant="secondary"
                                 onClick={() => {
                                   void removeModel(model);
                                 }}
                                 isLoading={removingModelId === model.id}
-                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId)}
+                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
                               />
                               <Button
                                 label="Delete files"
@@ -979,7 +1001,7 @@ function App() {
                                 onClick={() => {
                                   setModelPendingDeletion(model);
                                 }}
-                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId)}
+                                isDisabled={status?.server === "running" || Boolean(removingModelId) || Boolean(deletingModelId) || Boolean(verifyingModelId)}
                               />
                             </HStack>
                           }

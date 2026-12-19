@@ -470,3 +470,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - LAN access now retains loopback as the default but shows a best-effort default-route IPv4 endpoint once a user explicitly enables all-interface binding.
 - The displayed endpoint is copyable and remains protected by the session API key; unavailable route discovery never fabricates an address.
+
+## Explicit model verification — 2026-12-19
+
+- Added a shared verification path that rechecks every registered GGUF shard, its header, and aggregate byte count without modifying files or registrations.
+- CLI and desktop expose the same explicit action and report clear missing, malformed, or changed-file errors.

@@ -25,6 +25,8 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 `model remove <id>` removes a registration only. It never deletes or moves the GGUF files, so the file can be re-imported later.
 
+`model verify <id>` rechecks every registered GGUF shard and its total byte count without modifying the registry or model files.
+
 `model delete <id> --yes` is the deliberate destructive alternative: it removes every registered GGUF shard and its registration. The desktop app requires a confirmation dialog before the same action.
 
 The desktop can remember one existing model-storage folder. Selecting it does not create, move, download, or delete files; users can explicitly apply it as a starting destination for a direct-model or selected-artifact transfer.

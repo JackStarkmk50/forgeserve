@@ -52,6 +52,7 @@ fn main() -> ExitCode {
         }
         [group, command, path] if group == "model" && command == "import" => import_model(path),
         [group, command, id] if group == "model" && command == "remove" => remove_model(id),
+        [group, command, id] if group == "model" && command == "verify" => verify_model(id),
         [group, command, id, confirmation]
             if group == "model" && command == "delete" && confirmation == "--yes" =>
         {
@@ -98,6 +99,7 @@ fn print_help() {
     );
     println!("  model import <path>  Validate and register an existing GGUF file");
     println!("  model remove <id>  Remove a model registration without deleting its files");
+    println!("  model verify <id>  Recheck registered GGUF files and shards");
     println!("  model delete <id> --yes  Delete registered GGUF files and their registration");
 }
 
@@ -354,6 +356,19 @@ fn remove_model(id: &str) -> ExitCode {
         }
         Err(error) => {
             eprintln!("Could not remove model registration: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn verify_model(id: &str) -> ExitCode {
+    match ModelRegistry::open(default_registry_path()).and_then(|registry| registry.verify(id)) {
+        Ok(model) => {
+            println!("Verified {} ({} bytes)", model.display_name, model.bytes);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Could not verify model files: {error}");
             ExitCode::FAILURE
         }
     }
