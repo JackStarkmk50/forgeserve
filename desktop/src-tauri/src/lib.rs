@@ -11,8 +11,9 @@ use std::{
 };
 
 use forgeserve_core::{
-    DownloadControl, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
-    RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
+    Compatibility, CompatibilityRecord, CompatibilityStore, DownloadControl, LlamaCppAdapter,
+    LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry, RustingStrataAdapter,
+    RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
 };
 use forgeserve_service::{
     GatewayConfig, GatewayMetrics, GatewayMetricsSnapshot, gateway_address, generate_api_key,
@@ -543,6 +544,7 @@ fn start_service(
     let engine_key = generate_api_key().map_err(|error| error.to_string())?;
     let host = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let binary = PathBuf::from(engine_path);
+    let engine_name = engine.clone();
     let engine = match engine.as_str() {
         "llama.cpp" => {
             let installation =
@@ -577,6 +579,17 @@ fn start_service(
         }
         _ => return Err("select a supported engine before starting the service".to_owned()),
     };
+    let mut compatibility = CompatibilityStore::open(forgeserve_core::default_compatibility_path())
+        .map_err(|error| error.to_string())?;
+    compatibility
+        .record(CompatibilityRecord {
+            engine: engine_name.clone(),
+            model_id: model.id.clone(),
+            outcome: Compatibility::Supported,
+            detail: "managed engine accepted the registered model and opened its local listener"
+                .to_owned(),
+        })
+        .map_err(|error| error.to_string())?;
     let config = GatewayConfig::new(&gateway_key, 1_048_576)
         .and_then(|config| config.with_max_concurrent_requests(max_concurrent_requests))
         .map(|config| config.with_max_queued_requests(max_queued_requests))
