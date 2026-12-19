@@ -32,6 +32,11 @@ fn main() -> ExitCode {
         [group, command, engine] if group == "engine" && command == "releases" => {
             discover_engine_release(engine)
         }
+        [group, command, engine, format]
+            if group == "engine" && command == "releases" && format == "--json" =>
+        {
+            discover_engine_release_json(engine)
+        }
         [group, command, engine, path] if group == "engine" && command == "inspect" => {
             inspect_named_engine(engine, path)
         }
@@ -88,7 +93,9 @@ fn print_help() {
     println!("  hardware     Report CPU, RAM, and local storage capacity");
     println!("  status       Show service and model state");
     println!("  engine list  List planned inference engine adapters");
-    println!("  engine releases <engine>  List the latest upstream release without installing it");
+    println!(
+        "  engine releases <engine> [--json]  List the latest upstream release without installing it"
+    );
     println!("  engine inspect [engine] <path>  Check a local engine executable");
     println!(
         "  engine install <engine> <url> <sha256> <path>  Download and verify a selected engine binary"
@@ -209,6 +216,29 @@ fn discover_engine_release(engine: &str) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Err(error) => {
+            eprintln!("Engine release lookup failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn discover_engine_release_json(engine: &str) -> ExitCode {
+    let Some(engine) = EngineDownloadKind::parse(engine) else {
+        eprintln!("Unknown engine: {engine}");
+        return ExitCode::from(2);
+    };
+    match discover_latest_engine_release(engine) {
+        Ok(release) => match serde_json::to_string(&release) {
+            Ok(release) => {
+                println!("{release}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Could not serialize engine release: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Err(error) => {
             eprintln!("Engine release lookup failed: {error}");
             ExitCode::FAILURE

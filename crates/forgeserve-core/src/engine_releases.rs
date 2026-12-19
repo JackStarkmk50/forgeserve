@@ -1,9 +1,9 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::EngineDownloadKind;
 
 /// A published upstream engine release discovered on explicit user request.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct EngineRelease {
     pub tag: String,
     pub name: String,
@@ -13,7 +13,7 @@ pub struct EngineRelease {
 }
 
 /// A downloadable artifact listed by an upstream engine release.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct EngineReleaseAsset {
     pub name: String,
     pub url: String,
