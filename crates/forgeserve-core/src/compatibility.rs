@@ -70,3 +70,39 @@ impl CompatibilityStore {
 pub fn default_compatibility_path() -> PathBuf {
     crate::application_data_directory().join("compatibility.json")
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use super::{CompatibilityRecord, CompatibilityStore};
+    use crate::Compatibility;
+
+    #[test]
+    fn replaces_a_previous_outcome_for_the_same_pairing() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!("forgeserve-compatibility-{nonce}"));
+        let path = directory.join("compatibility.json");
+        let mut store = CompatibilityStore::open(&path).expect("open store");
+        for outcome in [Compatibility::Unsupported, Compatibility::Supported] {
+            store
+                .record(CompatibilityRecord {
+                    engine: "llama.cpp".to_owned(),
+                    model_id: "local-test".to_owned(),
+                    outcome,
+                    detail: "observed".to_owned(),
+                })
+                .expect("record outcome");
+        }
+        let reopened = CompatibilityStore::open(&path).expect("reopen store");
+        assert_eq!(reopened.records().len(), 1);
+        assert_eq!(reopened.records()[0].outcome, Compatibility::Supported);
+        fs::remove_dir_all(directory).expect("remove workspace");
+    }
+}
