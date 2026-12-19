@@ -402,6 +402,7 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 
 - Added an on-demand CLI release lookup for llama.cpp and RustingStrata using their public GitHub release metadata.
 - It shows a release page, artifact URL, size, and published SHA-256 when available, but it never downloads, installs, replaces, or executes an engine artifact.
+- The desktop presents the same lookup in its engine setup panel and only pre-fills an artifact with a published SHA-256; installation remains a separate explicit action.
 
 ## Tool-call proxy coverage — 2026-12-19
 

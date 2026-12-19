@@ -71,6 +71,21 @@ type EngineInspection = {
   launch_ready: boolean;
 };
 
+type EngineRelease = {
+  tag: string;
+  name: string;
+  url: string;
+  published_at: string | null;
+  assets: EngineReleaseAsset[];
+};
+
+type EngineReleaseAsset = {
+  name: string;
+  url: string;
+  bytes: number;
+  sha256: string | null;
+};
+
 type ServiceStart = {
   endpoint: string;
   api_key: string;
@@ -129,6 +144,8 @@ function App() {
   const [engineChecksum, setEngineChecksum] = useState("");
   const [engineArchiveMember, setEngineArchiveMember] = useState("");
   const [isInstallingEngine, setIsInstallingEngine] = useState(false);
+  const [engineRelease, setEngineRelease] = useState<EngineRelease | null>(null);
+  const [isDiscoveringEngineRelease, setIsDiscoveringEngineRelease] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [removingModelId, setRemovingModelId] = useState("");
   const [verifyingModelId, setVerifyingModelId] = useState("");
@@ -439,6 +456,25 @@ function App() {
     } finally { setIsInstallingEngine(false); }
   }
 
+  async function discoverEngineRelease() {
+    setIsDiscoveringEngineRelease(true);
+    setError("");
+    try {
+      setEngineRelease(await invoke<EngineRelease>("discover_engine_release", { engine: selectedEngine }));
+    } catch (cause) {
+      setEngineRelease(null);
+      setError(cause instanceof Error ? cause.message : "Could not read the latest engine release.");
+    } finally {
+      setIsDiscoveringEngineRelease(false);
+    }
+  }
+
+  function selectReleaseAsset(asset: EngineReleaseAsset) {
+    setEngineDownloadUrl(asset.url);
+    setEngineChecksum(asset.sha256 ?? "");
+    setEngineArchiveMember("");
+  }
+
   async function startService() {
     if (!selectedModelId.trim() || !enginePath.trim()) {
       return;
@@ -696,8 +732,9 @@ function App() {
                     onChange={(value) => {
                       setSelectedEngine(value);
                       setEngine(null);
+                      setEngineRelease(null);
                     }}
-                    isDisabled={isCheckingEngine || isInstallingEngine || serviceIsActive}
+                    isDisabled={isCheckingEngine || isInstallingEngine || isDiscoveringEngineRelease || serviceIsActive}
                   >
                     <SegmentedControlItem value="llama.cpp" label="llama.cpp" />
                     <SegmentedControlItem value="rusting-strata" label="RustingStrata" />
@@ -734,6 +771,39 @@ function App() {
                       </HStack>
                     </FormLayout>
                   </form>
+                  <VStack gap={2}>
+                    <Text as="p" color="secondary">
+                      Check the latest upstream release to prefill a published artifact URL and checksum. This does not download or install anything.
+                    </Text>
+                    <HStack gap={2} wrap="wrap">
+                      <Button
+                        label="Find latest release"
+                        variant="secondary"
+                        onClick={discoverEngineRelease}
+                        isLoading={isDiscoveringEngineRelease}
+                        isDisabled={isInstallingEngine || serviceIsActive}
+                      />
+                    </HStack>
+                    {engineRelease ? (
+                      <VStack gap={2}>
+                        <Text as="p">{engineRelease.name} ({engineRelease.tag})</Text>
+                        <Text as="p" color="secondary">
+                          {engineRelease.published_at ? `Published ${engineRelease.published_at}` : "Published date unavailable"}
+                        </Text>
+                        <List hasDividers edge="flush">
+                          {engineRelease.assets.map((asset) => (
+                            <ListItem
+                              key={asset.url}
+                              itemKey={asset.name}
+                              label={asset.name}
+                              description={`${formatBytes(asset.bytes)} · ${asset.sha256 ? "SHA-256 available" : "No upstream SHA-256"}`}
+                              endContent={<Button label="Use artifact" variant="secondary" onClick={() => selectReleaseAsset(asset)} isDisabled={!asset.sha256 || isInstallingEngine} />}
+                            />
+                          ))}
+                        </List>
+                      </VStack>
+                    ) : null}
+                  </VStack>
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();

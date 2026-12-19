@@ -11,9 +11,10 @@ use std::{
 };
 
 use forgeserve_core::{
-    Compatibility, CompatibilityRecord, CompatibilityStore, DownloadControl, LlamaCppAdapter,
-    LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry, RustingStrataAdapter,
-    RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
+    Compatibility, CompatibilityRecord, CompatibilityStore, DownloadControl, EngineDownloadKind,
+    LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
+    RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
+    discover_latest_engine_release,
 };
 use forgeserve_service::{
     GatewayConfig, GatewayMetrics, GatewayMetricsSnapshot, gateway_address, generate_api_key,
@@ -132,6 +133,23 @@ struct EngineInspection {
     binary: String,
     version: String,
     launch_ready: bool,
+}
+
+#[derive(Serialize)]
+struct DesktopEngineRelease {
+    tag: String,
+    name: String,
+    url: String,
+    published_at: Option<String>,
+    assets: Vec<DesktopEngineReleaseAsset>,
+}
+
+#[derive(Serialize)]
+struct DesktopEngineReleaseAsset {
+    name: String,
+    url: String,
+    bytes: u64,
+    sha256: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -482,6 +500,34 @@ async fn install_engine_zip(
 }
 
 #[tauri::command]
+async fn discover_engine_release(engine: String) -> Result<DesktopEngineRelease, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let engine_kind = EngineDownloadKind::parse(&engine)
+            .ok_or_else(|| "select a supported engine before looking up a release".to_owned())?;
+        let release =
+            discover_latest_engine_release(engine_kind).map_err(|error| error.to_string())?;
+        Ok(DesktopEngineRelease {
+            tag: release.tag,
+            name: release.name,
+            url: release.url,
+            published_at: release.published_at,
+            assets: release
+                .assets
+                .into_iter()
+                .map(|asset| DesktopEngineReleaseAsset {
+                    name: asset.name,
+                    url: asset.url,
+                    bytes: asset.bytes,
+                    sha256: asset.sha256,
+                })
+                .collect(),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn run_benchmark(
     model_id: String,
     engine: String,
@@ -771,6 +817,7 @@ pub fn run() {
             resume_transfer,
             install_engine,
             install_engine_zip,
+            discover_engine_release,
             run_benchmark,
             inspect_engine,
             start_service,
