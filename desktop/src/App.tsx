@@ -163,6 +163,7 @@ function App() {
   const [maxQueuedRequests, setMaxQueuedRequests] = useState(0);
   const [requestTimeoutSeconds, setRequestTimeoutSeconds] = useState(120);
   const [lanAccess, setLanAccess] = useState(false);
+  const [activeWorkspace, setActiveWorkspace] = useState("dashboard");
   const [benchmarkRuns, setBenchmarkRuns] = useState(3);
   const [benchmark, setBenchmark] = useState<BenchmarkReport | null>(null);
   const [isBenchmarking, setIsBenchmarking] = useState(false);
@@ -580,6 +581,19 @@ function App() {
                 <Button label="Refresh status" variant="secondary" onClick={refreshStatus} isLoading={isLoading} />
               </HStack>
 
+                <SegmentedControl label="Workspace area" value={activeWorkspace} onChange={setActiveWorkspace}>
+                  <SegmentedControlItem value="dashboard" label="Dashboard" />
+                  <SegmentedControlItem value="models" label="Models" />
+                  <SegmentedControlItem value="engines" label="Engines" />
+                  <SegmentedControlItem value="server" label="Server" />
+                  <SegmentedControlItem value="performance" label="Performance" />
+                  <SegmentedControlItem value="settings" label="Settings" />
+                </SegmentedControl>
+
+                {error ? <Text as="p" color="primary">{error}</Text> : null}
+
+                {activeWorkspace === "dashboard" ? (
+                  <>
               <Section variant="transparent" padding={0}>
                 <HStack gap={3} wrap="wrap">
                   <Card padding={4} variant="default">
@@ -681,7 +695,11 @@ function App() {
                   </Card>
                 </HStack>
               </Section>
+                  </>
+                ) : null}
 
+                {activeWorkspace === "settings" ? (
+                  <>
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
                 <VStack gap={3}>
                   <Heading level={2}>Model storage</Heading>
@@ -707,7 +725,11 @@ function App() {
                   </FormLayout>
                 </VStack>
               </Section>
+                  </>
+                ) : null}
 
+                {activeWorkspace === "performance" ? (
+                  <>
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
                 <VStack gap={3}>
                   <Heading level={2}>Measure local performance</Heading>
@@ -755,7 +777,11 @@ function App() {
                   ) : null}
                 </VStack>
               </Section>
+                  </>
+                ) : null}
 
+                {activeWorkspace === "engines" ? (
+                  <>
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
                 <VStack gap={3}>
                   <Heading level={2}>Check a local engine</Heading>
@@ -904,7 +930,11 @@ function App() {
                   ))}
                 </VStack>
               </Section>
+                  </>
+                ) : null}
 
+                {activeWorkspace === "models" ? (
+                  <>
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
                 <VStack gap={3}>
                   <Heading level={2}>Import a local model</Heading>
@@ -1186,6 +1216,11 @@ function App() {
                 </VStack>
               </Section>
 
+                  </>
+                ) : null}
+
+                {activeWorkspace === "server" ? (
+                  <>
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
                 <VStack gap={3}>
                   <Heading level={2}>Run locally</Heading>
@@ -1270,16 +1305,8 @@ function App() {
                   {copied ? <Text as="p" color="secondary">{copied}</Text> : null}
                 </VStack>
               </Section>
-
-              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
-                <VStack gap={2}>
-                  <Heading level={2}>Next step</Heading>
-                  <Text as="p" color="secondary">
-                    Import a GGUF file you already have, then choose an independently installed inference engine before starting a local endpoint.
-                  </Text>
-                  {error ? <Text as="p" color="primary">{error}</Text> : null}
-                </VStack>
-              </Section>
+                  </>
+                ) : null}
             </VStack>
           </LayoutContent>
         }
