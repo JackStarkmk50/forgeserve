@@ -12,7 +12,7 @@ use std::{
 
 use forgeserve_core::{
     DownloadControl, LlamaCppAdapter, LlamaLaunchPlan, LlamaProcess, ModelRecord, ModelRegistry,
-    RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess,
+    RustingStrataAdapter, RustingStrataLaunchPlan, RustingStrataProcess, SettingsStore,
 };
 use forgeserve_service::{GatewayConfig, gateway_address, generate_api_key, serve_until};
 use serde::Serialize;
@@ -48,6 +48,12 @@ struct DesktopStatus {
     installed_models: usize,
     models: Vec<DesktopModel>,
     hardware: DesktopHardware,
+    settings: DesktopSettings,
+}
+
+#[derive(Serialize)]
+struct DesktopSettings {
+    model_directory: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -104,6 +110,15 @@ fn desktop_model(model: &ModelRecord) -> DesktopModel {
         id: model.id.clone(),
         display_name: model.display_name.clone(),
         bytes: model.bytes,
+    }
+}
+
+fn desktop_settings(settings: &forgeserve_core::UserSettings) -> DesktopSettings {
+    DesktopSettings {
+        model_directory: settings
+            .model_directory
+            .as_ref()
+            .map(|directory| directory.display().to_string()),
     }
 }
 
@@ -179,6 +194,8 @@ fn active_transfer(state: &DesktopState, transfer_id: &str) -> Result<DownloadCo
 fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String> {
     let registry = ModelRegistry::open(forgeserve_core::default_registry_path())
         .map_err(|error| error.to_string())?;
+    let settings = SettingsStore::open(forgeserve_core::default_settings_path())
+        .map_err(|error| error.to_string())?;
     let (server, endpoint, lan_access) = current_service(&state)?;
     Ok(DesktopStatus {
         server,
@@ -187,7 +204,23 @@ fn status(state: tauri::State<'_, DesktopState>) -> Result<DesktopStatus, String
         installed_models: registry.models().len(),
         models: registry.models().iter().map(desktop_model).collect(),
         hardware: desktop_hardware(),
+        settings: desktop_settings(settings.settings()),
     })
+}
+
+#[tauri::command]
+fn set_model_directory(path: String) -> Result<DesktopSettings, String> {
+    let mut settings = SettingsStore::open(forgeserve_core::default_settings_path())
+        .map_err(|error| error.to_string())?;
+    let directory = if path.trim().is_empty() {
+        None
+    } else {
+        Some(path.trim())
+    };
+    let settings = settings
+        .set_model_directory(directory.map(std::path::Path::new))
+        .map_err(|error| error.to_string())?;
+    Ok(desktop_settings(settings))
 }
 
 #[tauri::command]
@@ -562,6 +595,7 @@ pub fn run() {
         .manage(DesktopState::default())
         .invoke_handler(tauri::generate_handler![
             status,
+            set_model_directory,
             import_model,
             remove_model,
             delete_model_files,

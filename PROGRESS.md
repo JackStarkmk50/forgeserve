@@ -455,3 +455,8 @@ The RustingStrata desktop launch path remains pending a compatible model fixture
 - Kept registration removal non-destructive and added a separate deletion path for every registered GGUF shard.
 - File deletion stages shards beside their original paths before persisting the changed registry, so a missing or locked shard leaves the original registration intact.
 - Desktop deletion requires an explicit destructive confirmation; CLI deletion requires `model delete <id> --yes`.
+
+## Persistent model storage preference — 2026-12-19
+
+- Added an atomic, per-user settings store for an existing model-storage directory without storing credentials or model data.
+- The desktop validates and saves the chosen directory, allows it to be cleared, and offers it as an explicit destination for direct or artifact transfers.

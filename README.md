@@ -27,6 +27,8 @@ cargo run -p forgeserve-cli -- model import C:\\models\\example.gguf
 
 `model delete <id> --yes` is the deliberate destructive alternative: it removes every registered GGUF shard and its registration. The desktop app requires a confirmation dialog before the same action.
 
+The desktop can remember one existing model-storage folder. Selecting it does not create, move, download, or delete files; users can explicitly apply it as a starting destination for a direct-model or selected-artifact transfer.
+
 `model discover <repo>` accepts a Hugging Face `owner/name` identifier or repository URL and lists available GGUF files, sizes, and direct download URLs. It reads repository metadata only; a transfer still requires the separate explicit `model download` command or desktop confirmation.
 
 For numbered GGUF shards, discovery groups the complete shard set and reports its aggregate size. `model download-artifact <repo> <artifact> <directory>` is an explicit action that downloads every file in that set, reuses complete matching shards on retry, and preserves partial files for resume.

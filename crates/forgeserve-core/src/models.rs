@@ -73,21 +73,7 @@ pub fn default_registry_path() -> PathBuf {
         return PathBuf::from(path);
     }
 
-    let base = if cfg!(target_os = "windows") {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .map(|home| home.join(".local").join("share"))
-            })
-    };
-
-    base.unwrap_or_else(std::env::temp_dir)
-        .join("ForgeServe")
-        .join("models.json")
+    crate::application_data_directory().join("models.json")
 }
 
 impl ModelRegistry {

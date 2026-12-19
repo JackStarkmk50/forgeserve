@@ -25,6 +25,11 @@ type DesktopStatus = {
   installed_models: number;
   models: DesktopModel[];
   hardware: DesktopHardware;
+  settings: DesktopSettings;
+};
+
+type DesktopSettings = {
+  model_directory: string | null;
 };
 
 type DesktopHardware = {
@@ -97,6 +102,8 @@ function App() {
   const [isDiscoveringRepository, setIsDiscoveringRepository] = useState(false);
   const [selectedArtifact, setSelectedArtifact] = useState<DesktopRemoteArtifact | null>(null);
   const [artifactDestination, setArtifactDestination] = useState("");
+  const [modelDirectory, setModelDirectory] = useState("");
+  const [isSavingModelDirectory, setIsSavingModelDirectory] = useState(false);
   const [isDownloadingArtifact, setIsDownloadingArtifact] = useState(false);
   const [enginePath, setEnginePath] = useState("");
   const [selectedEngine, setSelectedEngine] = useState("llama.cpp");
@@ -126,6 +133,7 @@ function App() {
     try {
       const nextStatus = await invoke<DesktopStatus>("status");
       setStatus(nextStatus);
+      setModelDirectory(nextStatus.settings.model_directory ?? "");
       setSelectedModelId((current) => current || nextStatus.models[0]?.id || "");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not read local ForgeServe state.");
@@ -152,6 +160,27 @@ function App() {
       setError(cause instanceof Error ? cause.message : "Could not import this model.");
     } finally {
       setIsImporting(false);
+    }
+  }
+
+  function storagePath(fileName: string) {
+    if (!modelDirectory.trim()) {
+      return "";
+    }
+    const separator = modelDirectory.includes("\\") ? "\\" : "/";
+    return `${modelDirectory.replace(/[\\/]+$/, "")}${separator}${fileName}`;
+  }
+
+  async function saveModelDirectory() {
+    setIsSavingModelDirectory(true);
+    setError("");
+    try {
+      await invoke<DesktopSettings>("set_model_directory", { path: modelDirectory.trim() });
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the model storage folder.");
+    } finally {
+      setIsSavingModelDirectory(false);
     }
   }
 
@@ -496,6 +525,31 @@ function App() {
 
               <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
                 <VStack gap={3}>
+                  <Heading level={2}>Model storage</Heading>
+                  <Text as="p" color="secondary">
+                    Save an existing local folder to reuse as a starting point for explicit model transfers. This does not move files, download anything, or store credentials.
+                  </Text>
+                  <FormLayout>
+                    <TextInput
+                      label="Default model folder"
+                      description="Leave this empty to clear the saved folder."
+                      value={modelDirectory}
+                      onChange={setModelDirectory}
+                      placeholder="C:\\Models"
+                      width="100%"
+                      isDisabled={isSavingModelDirectory}
+                      hasAutoCorrect={false}
+                      hasSpellCheck={false}
+                    />
+                    <HStack gap={2} wrap="wrap">
+                      <Button label="Save model folder" variant="secondary" onClick={saveModelDirectory} isLoading={isSavingModelDirectory} />
+                    </HStack>
+                  </FormLayout>
+                </VStack>
+              </Section>
+
+              <Section dividers={["top"]} padding={0} paddingBlockStart={4}>
+                <VStack gap={3}>
                   <Heading level={2}>Measure local performance</Heading>
                   <Text as="p" color="secondary">
                     Run one warm-up and a small set of measured requests against the selected local engine. This does not download anything or publish results.
@@ -769,6 +823,16 @@ function App() {
                                 isLoading={isDownloadingArtifact}
                                 isDisabled={!artifactDestination.trim() || !selectedArtifactFitsStorage}
                               />
+                              {modelDirectory.trim() ? (
+                                <Button
+                                  label="Use saved folder"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setArtifactDestination(modelDirectory);
+                                  }}
+                                  isDisabled={isDownloadingArtifact}
+                                />
+                              ) : null}
                               {isDownloadingArtifact ? (
                                 <>
                                   <Button label={isTransferPaused ? "Resume download" : "Pause download"} variant="secondary" onClick={toggleTransferPause} />
@@ -825,6 +889,16 @@ function App() {
                           isLoading={isDownloading}
                           isDisabled={!modelUrl.trim() || !downloadPath.trim()}
                         />
+                        {modelDirectory.trim() ? (
+                          <Button
+                            label="Use saved folder"
+                            variant="secondary"
+                            onClick={() => {
+                              setDownloadPath(storagePath("model.gguf"));
+                            }}
+                            isDisabled={isDownloading}
+                          />
+                        ) : null}
                         {isDownloading ? (
                           <>
                             <Button label={isTransferPaused ? "Resume download" : "Pause download"} variant="secondary" onClick={toggleTransferPause} />

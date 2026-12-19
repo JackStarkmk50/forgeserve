@@ -7,6 +7,7 @@ mod engine_download;
 mod engines;
 mod hardware;
 mod models;
+mod settings;
 mod transfers;
 
 pub use catalog::{
@@ -23,6 +24,9 @@ pub use engines::{
 };
 pub use hardware::{GpuDevice, HardwareSnapshot, StorageVolume, detect_hardware};
 pub use models::{ModelError, ModelRecord, ModelRegistry, default_registry_path};
+pub use settings::{
+    SettingsError, SettingsStore, UserSettings, application_data_directory, default_settings_path,
+};
 pub use transfers::{
     ArtifactDownloadResult, DownloadControl, DownloadError, DownloadResult, download_model,
     download_model_artifact, download_model_artifact_with_control, download_model_with_control,
